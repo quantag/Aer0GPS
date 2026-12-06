@@ -88,7 +88,7 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 
-const VEHICLES = {
+export const VEHICLES = {
   car(ctx, s, color) {
     const L = s, W = s * 0.55;
     ctx.fillStyle = "#1b1f2a";                                        // wheels
@@ -117,14 +117,44 @@ const VEHICLES = {
     ctx.fillStyle = "#1b1f2a"; ctx.beginPath(); ctx.ellipse(L * 0.4, 0, L * 0.05, L * 0.045, 0, 0, 7); ctx.fill();
   },
   train(ctx, s, color) {
-    const L = s * 1.3, W = s * 0.42;
-    for (let i = 0; i < 2; i++) {
-      const x = -L / 2 + i * L * 0.52;
-      roundRect(ctx, x, -W / 2, L * 0.48, W, i ? W * 0.45 : 4); ctx.fillStyle = color; ctx.fill();
-      ctx.lineWidth = 2; ctx.strokeStyle = "rgba(0,0,0,.35)"; ctx.stroke();
-      ctx.fillStyle = "rgba(255,255,255,.75)";
-      roundRect(ctx, x + L * 0.05, -W * 0.18, L * 0.34, W * 0.36, 3); ctx.fill();
+    // Top-down: a locomotive with a rounded nose pulling two carriages.
+    const car = s * 0.62, W = s * 0.4, gap = s * 0.05, n = 3;
+    const outline = () => { ctx.lineWidth = Math.max(1.5, s * 0.05); ctx.strokeStyle = "rgba(0,0,0,.4)"; ctx.stroke(); };
+    const x0 = (n * car + (n - 1) * gap) / 2;
+    for (let i = n - 1; i >= 0; i--) {
+      const x = x0 - (i + 1) * car - i * gap;                       // i = 0 is the locomotive (front, east)
+      if (i < n - 1) { ctx.fillStyle = "#3b4253"; ctx.fillRect(x - gap - 1, -W * 0.18, gap + 2, W * 0.36); }   // coupling
+      ctx.beginPath();
+      if (i === 0) {                                                // nose
+        ctx.moveTo(x, -W / 2); ctx.lineTo(x + car * 0.62, -W / 2);
+        ctx.quadraticCurveTo(x + car, -W / 2, x + car, 0); ctx.quadraticCurveTo(x + car, W / 2, x + car * 0.62, W / 2);
+        ctx.lineTo(x, W / 2); ctx.closePath();
+      } else roundRect(ctx, x, -W / 2, car, W, W * 0.22);
+      ctx.fillStyle = color; ctx.fill(); outline();
+      ctx.fillStyle = "rgba(255,255,255,.88)";                      // roof stripe
+      roundRect(ctx, x + car * 0.1, -W * 0.12, car * (i === 0 ? 0.5 : 0.8), W * 0.24, W * 0.1); ctx.fill();
+      if (i === 0) {                                                // windscreen
+        ctx.fillStyle = "#cfe7ff";
+        ctx.beginPath(); ctx.moveTo(x + car * 0.7, -W * 0.36); ctx.quadraticCurveTo(x + car * 0.95, 0, x + car * 0.7, W * 0.36);
+        ctx.lineTo(x + car * 0.64, W * 0.3); ctx.quadraticCurveTo(x + car * 0.84, 0, x + car * 0.64, -W * 0.3); ctx.closePath(); ctx.fill();
+      }
     }
+    ctx.fillStyle = "#fff6b0";                                      // headlight
+    ctx.beginPath(); ctx.arc(x0 - s * 0.03, 0, W * 0.09, 0, 7); ctx.fill();
+  },
+  bus(ctx, s, color) {
+    const L = s * 1.25, W = s * 0.5;
+    ctx.fillStyle = "#1b1f2a";                                      // wheels
+    for (const x of [-L * 0.32, L * 0.28]) for (const y of [-W / 2, W / 2]) { roundRect(ctx, x - L * 0.07, y - W * 0.1, L * 0.14, W * 0.2, 2); ctx.fill(); }
+    roundRect(ctx, -L / 2, -W / 2, L, W, W * 0.22); ctx.fillStyle = color; ctx.fill();
+    ctx.lineWidth = Math.max(1.5, s * 0.05); ctx.strokeStyle = "rgba(0,0,0,.4)"; ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,.9)";                         // roof: AC units
+    roundRect(ctx, -L * 0.3, -W * 0.22, L * 0.18, W * 0.44, 3); ctx.fill();
+    roundRect(ctx, -L * 0.02, -W * 0.22, L * 0.18, W * 0.44, 3); ctx.fill();
+    ctx.fillStyle = "#cfe7ff";                                      // windscreen
+    roundRect(ctx, L * 0.36, -W * 0.4, L * 0.1, W * 0.8, 3); ctx.fill();
+    ctx.fillStyle = "#fff6b0";
+    ctx.beginPath(); ctx.arc(L * 0.49, -W * 0.33, W * 0.07, 0, 7); ctx.arc(L * 0.49, W * 0.33, W * 0.07, 0, 7); ctx.fill();
   },
   bike(ctx, s, color) {
     const L = s * 0.85;
@@ -176,8 +206,8 @@ export function buildStory(title, trips, opts = {}) {
     const from = (M.fromAirport(t) && (M.fromAirport(t).city || M.fromAirport(t).name)) || t.from;
     const to = (M.toAirport(t) && (M.toAirport(t).city || M.toAirport(t).name)) || t.to;
     return {
-      t, line, cum, len: cum.at(-1) || 0, km, color: M.KINDS[t.kind].color,
-      label: `${M.KINDS[t.kind].emoji} ${from && to ? `${from} → ${to}` : M.route(t)}`,
+      t, line, cum, len: cum.at(-1) || 0, km, color: M.KINDS[t.kind].color, vehicle: vehicleOf(t),
+      label: `${vehicleOf(t) === "bus" ? "🚌" : M.KINDS[t.kind].emoji} ${from && to ? `${from} → ${to}` : M.route(t)}`,
       sub: [M.dateText(M.tripDate(t)), km >= 1 ? `${M.group(km)} km` : null].filter(Boolean).join(" · "),
     };
   }).filter((l) => l.line.length >= 2);
@@ -320,7 +350,7 @@ export function buildStory(title, trips, opts = {}) {
       const [ax, ay] = toS(ahead.p), [bx, by] = toS(behind.p);
       const ang = Math.hypot(ax - bx, ay - by) > 0.5 ? Math.atan2(ay - by, ax - bx) : (l.ang ?? 0);
       l.ang = ang;
-      drawVehicle(ctx, l.t.kind, toS(at.p), ang, s, l.color, t, travelling ? Math.sin(Math.PI * frac) : 0);
+      drawVehicle(ctx, l.vehicle, toS(at.p), ang, s, l.color, t, travelling ? Math.sin(Math.PI * frac) : 0);
     }
 
     // Cards
@@ -406,11 +436,18 @@ function bubble(ctx, x, y, str, s, k) {
   ctx.restore();
 }
 
+/** The drawing for a trip: its kind, or a bus for car trips whose vehicle is a bus / coach. */
+export function vehicleOf(trip) {
+  if (trip.kind === "car" && /bus\b|\bcoach\b|автобус/i.test(trip.vehicle || "")) return "bus";
+  return trip.kind;
+}
+
 function drawVehicle(ctx, kind, [x, y], ang, s, color, t, air) {
   const size = 40 * s;
   const draw = VEHICLES[kind] || VEHICLES.car;
+  if (kind === "bus") color = "#f5a623";                       // buses are yellow, whatever the trip colour
   const lift = kind === "airplane" ? air * 26 * s : 0;
-  const bounce = kind === "car" || kind === "bike" ? Math.abs(Math.sin(t * 18)) * 1.6 * s : 0;
+  const bounce = kind === "car" || kind === "bus" || kind === "bike" ? Math.abs(Math.sin(t * 18)) * 1.6 * s : 0;
   const scale = kind === "airplane" ? 1 + air * 0.35 : 1;
   // Shadow
   ctx.save(); ctx.translate(x + lift * 0.35, y + lift * 0.5); ctx.rotate(ang);
