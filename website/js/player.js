@@ -438,6 +438,7 @@ function bubble(ctx, x, y, str, s, k) {
 
 /** The drawing for a trip: its kind, or a bus for car trips whose vehicle is a bus / coach. */
 export function vehicleOf(trip) {
+  if (trip.kind === "bus") return "bus";
   if (trip.kind === "car" && /bus\b|\bcoach\b|автобус/i.test(trip.vehicle || "")) return "bus";
   return trip.kind;
 }

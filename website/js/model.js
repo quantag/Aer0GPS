@@ -4,12 +4,13 @@
 export const KINDS = {
   airplane: { name: "Airplane", plural: "Flights",     filter: "Flights", untitled: "Flight",     emoji: "✈️", color: "#0a84ff", travel: "Air time" },
   car:      { name: "Car",      plural: "Drives",      filter: "Car",     untitled: "Drive",      emoji: "🚗", color: "#30b955", travel: "Driving time" },
+  bus:      { name: "Bus",      plural: "Bus rides",   filter: "Bus",     untitled: "Bus ride",   emoji: "🚌", color: "#e0a800", travel: "Travel time" },
   train:    { name: "Train",    plural: "Train rides", filter: "Train",   untitled: "Train ride", emoji: "🚆", color: "#a55cd6", travel: "Travel time" },
   bike:     { name: "Bike",     plural: "Bike rides",  filter: "Bike",    untitled: "Bike ride",  emoji: "🚲", color: "#f08a00", travel: "Riding time" },
   foot:     { name: "Walk",     plural: "Walks",       filter: "Walks",   untitled: "Walk",       emoji: "🚶", color: "#26a7bd", travel: "Walking time" },
   ship:     { name: "Ship",     plural: "Ship trips",  filter: "Ship",    untitled: "Ship trip",  emoji: "⛴️", color: "#3a9fe0", travel: "Sailing time" },
 };
-export const KIND_ORDER = ["airplane", "car", "train", "bike", "foot", "ship"];
+export const KIND_ORDER = ["airplane", "car", "bus", "train", "bike", "foot", "ship"];
 export const NOTE_KINDS = {
   generic: { name: "Generic", emoji: "📝" },
   fuel:    { name: "Fueling", emoji: "⛽" },
