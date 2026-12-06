@@ -246,6 +246,8 @@ enum TripKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .car:   return "Car"
         case .train: return "Train"
+        case .bike:  return "Bike"
+        case .ship:  return "Ship"
         default:     return plural
         }
     }
