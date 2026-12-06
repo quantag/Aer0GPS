@@ -198,6 +198,14 @@ final class CloudSync: ObservableObject {
         guard let uid else { return }
         scheduled?.cancel()
         let user = db.collection("users").document(uid)
+        // Trips shared on the website: the public share documents and the user's list of them.
+        let shared = try await user.collection("shared").getDocuments(source: .server)
+        for doc in shared.documents {
+            if let shareID = doc.data()["shareId"] as? String, !shareID.isEmpty {
+                try await db.collection("shares").document(shareID).delete()
+            }
+            try await doc.reference.delete()
+        }
         let snapshot = try await user.collection("trips").getDocuments(source: .server)
         for doc in snapshot.documents {
             try await deleteChunks(of: doc.reference)

@@ -286,6 +286,10 @@ SDK 13.4 from gstatic), reads `users/{uid}/trips` and the track chunks (read onl
 trip the map (Leaflet + OpenStreetMap, airports, the great-circle route, note pins), the
 same statistics, route, notes, costs and details as the app, an altitude / speed chart
 linked to the map, and **Complete GPX** download (byte-identical to the app's export).
+**Share → Create link** makes a public link `trips.html#/s/<shareId>` for one trip
+(20 random characters; `shares/{shareId}` + `users/{uid}/shared/{tripId}`, see
+[`firestore.rules`](firestore.rules)); **Stop sharing** deletes both documents and the link stops
+working. Shared trips can't be listed or found, only opened with the link.
 Without signing in, Complete GPX files (or any GPX track) can be opened from disk; they
 are read in the browser and not uploaded. `js/model.js` is the web port of the trip
 model and formats; `data/airports.json` is generated from `AeroGPS/airports.tsv`.
@@ -307,7 +311,9 @@ model and formats; `data/airports.json` is generated from `AeroGPS/airports.tsv`
    `https://aer0gps.firebaseapp.com/__/auth/handler`; plus a Sign in with Apple **key**.
    Enter the Services ID, Team ID, key ID and private key in Firebase → Authentication →
    Sign-in method → Apple. The app keeps working with its bundle ID.
-5. **App Store Connect** — support URL `https://aerogps.site/support.html`, privacy
+5. **Firestore rules** — after changing [`firestore.rules`](firestore.rules), paste it into
+   Firebase → Firestore Database → Rules and publish (sharing needs the current rules).
+6. **App Store Connect** — support URL `https://aerogps.site/support.html`, privacy
    policy URL `https://aerogps.site/privacy.html`.
 
 `firebase.json` / `.firebaserc` are only needed to host the site on Firebase Hosting
