@@ -151,19 +151,21 @@ layers land/land-coarse/lakes/lakes-coarse/borders/borders-coarse as
 
 ## Trips tab
 
-Two trip types: **Airplane** and **Car**. The type can be changed later in the trip's
-details (all statistics are kept; only how they are shown changes).
+Six trip types: **Airplane**, **Car**, **Train**, **Bike**, **Walk** and **Ship**. Pick the
+type in the grid above **Start trip** (the last choice is remembered); it can be changed
+later in the trip's details.
 
-- **Start flight** / **Start drive** start recording immediately; details can be
-  added later. **New trip with details…** lets you pick the type and enter details first.
+- **Start trip** starts recording immediately; details can be added later.
+  **New trip with details…** lets you enter details first.
 - **Airplane**: From / To are airports (IATA or ICAO code, or search by city), plus
   flight number, airline, aircraft, seat and notes. Speeds in kt, altitudes in ft.
-- **Car**: the route is optional free text (drive wherever you like), plus vehicle
-  and notes. No airport detection. Statistics: driving time (moving faster than
-  5 km/h), stopped time, distance, max and average speed, max / min altitude, total
+- **All other types** (Car, Train, Bike, Walk, Ship): the route is optional free text,
+  plus vehicle / train / bike / ship (not for walks) and notes. No airport detection.
+  Statistics: travel time (moving faster than 5 km/h; 3.6 km/h for bikes, 1.4 km/h
+  for walks), stopped time, distance, max and average speed, max / min altitude, total
   ascent / descent. Speeds in km/h, altitudes in m. The map marks the start and end
   of the track.
-- The list can be filtered by type (All / Airplane / Car); totals follow the filter.
+- The list can be filtered by type (All plus each type you have trips of); totals follow the filter.
 - **Notes**: while recording, the Note / Fueling / Food buttons add a note with the
   current time and GPS position (the latest fix, or the last recorded point if the
   fix is older than a minute). Notes can also be added to a finished trip (no

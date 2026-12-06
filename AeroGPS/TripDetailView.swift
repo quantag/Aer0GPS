@@ -7,11 +7,13 @@ struct TripDetailView: View {
     let tripID: UUID
 
     @EnvironmentObject private var store: TripStore
-    @EnvironmentObject private var sensors: SensorManager
     @EnvironmentObject private var cloud: CloudSync
     @Environment(\.dismiss) private var dismiss
 
     @State private var points: [TripPoint] = []
+    /// Track of a finished trip in map coordinates, prepared once (not on every redraw).
+    @State private var savedTrack: [SIMD2<Double>] = []
+    @State private var exporting = false
     @State private var loading = true
     @State private var editing: Trip?
     @State private var share: ShareItem?
@@ -35,8 +37,8 @@ struct TripDetailView: View {
 
     private func content(_ trip: Trip) -> some View {
         let pts = trip.isRecording ? store.activePoints : points
-        let track = pts.filter(\.hasGoodPosition).map(\.mercator)
-        let live = trip.isRecording ? sensors.location : nil
+        let track = trip.isRecording ? pts.filter(\.hasGoodPosition).map(\.mercator) : savedTrack
+        let live = trip.isRecording ? store.lastFix : nil
 
         return List {
             Section {
@@ -102,15 +104,20 @@ struct TripDetailView: View {
                         export(trip, trip.tripNotes.isEmpty ? [.gpx, .csv, .summary] : [.gpx, .csv, .summary, .notes])
                     }
                 } label: {
-                    Image(systemName: "square.and.arrow.up")
+                    if exporting { ProgressView() } else { Image(systemName: "square.and.arrow.up") }
                 }
+                .disabled(exporting)
                 Button("Edit") { editing = trip }
             }
         }
         .task(id: "\(trip.id)-\(trip.isRecording)") {
             guard !trip.isRecording else { loading = false; return }
             loading = true
-            points = await store.points(for: trip)
+            let loaded = await store.points(for: trip)
+            savedTrack = await Task.detached(priority: .userInitiated) {
+                loaded.filter(\.hasGoodPosition).map(\.mercator)
+            }.value
+            points = loaded
             loading = false
         }
         .sheet(item: $editing) { t in
@@ -154,8 +161,10 @@ struct TripDetailView: View {
     }
 
     private func export(_ trip: Trip, _ kinds: [TripStore.ExportKind]) {
+        exporting = true
         Task {
             let urls = await store.exportFiles(trip, kinds: kinds)
+            exporting = false
             if !urls.isEmpty { share = ShareItem(urls: urls) }
         }
     }
@@ -212,7 +221,7 @@ struct TripDetailView: View {
                 }
             }
             AddNoteMenu { kind in
-                noteSheet = NoteSheet(tripID: trip.id, note: store.newNote(kind, for: trip, location: sensors.location),
+                noteSheet = NoteSheet(tripID: trip.id, note: store.newNote(kind, for: trip),
                                       isNew: true)
             } label: {
                 Label("Add note", systemImage: "plus.circle")
@@ -248,7 +257,7 @@ struct TripDetailView: View {
                 placeRow("From", trip.from, time: s.firstFix)
                 placeRow("To", trip.to, time: trip.isRecording ? nil : s.lastFix)
                 if !trip.vehicle.isEmpty {
-                    Label(trip.vehicle, systemImage: "car.fill").font(.subheadline)
+                    Label(trip.vehicle, systemImage: trip.kind.icon).font(.subheadline)
                 }
             } header: {
                 header
@@ -304,14 +313,14 @@ struct TripDetailView: View {
         let s = trip.stats
         let moving = s.movingTime
         return Section("Statistics") {
-            row("Driving time", Fmt.duration(moving))
+            row(trip.kind.travelTimeLabel, Fmt.duration(moving))
             row("Recorded", Fmt.duration(s.duration))
             if let d = s.duration, let m = moving, d - m >= 60 { row("Stopped", Fmt.duration(d - m)) }
             row("Distance", Fmt.distance(s.distance))
-            row("Max speed", Fmt.speed(s.maxSpeed, .car))
-            if let m = moving, m > 60, s.distance > 0 { row("Avg speed (moving)", Fmt.speed(s.distance / m, .car)) }
-            row("Max altitude", Fmt.altitude(s.maxAltitude, .car))
-            row("Min altitude", Fmt.altitude(s.minAltitude, .car))
+            row("Max speed", Fmt.speed(s.maxSpeed, trip.kind))
+            if let m = moving, m > 60, s.distance > 0 { row("Avg speed (moving)", Fmt.speed(s.distance / m, trip.kind)) }
+            row("Max altitude", Fmt.altitude(s.maxAltitude, trip.kind))
+            row("Min altitude", Fmt.altitude(s.minAltitude, trip.kind))
             row("Ascent / descent", s.ascent.map { a in "↑ \(Fmt.group(a)) m   ↓ \(Fmt.group(s.descent ?? 0)) m" } ?? "—")
             row("GPS fixes", "\(s.pointCount)")
             row("Longest GPS gap", s.pointCount > 1 ? Fmt.duration(s.longestGap) : "—")
@@ -431,12 +440,11 @@ struct ProfileChart: View {
         let step = max(1, valid.count / 400)
         return stride(from: 0, to: valid.count, by: step).map { i in
             let p = valid[i]
+            let flight = kind == .airplane
             let v: Double
-            switch (profile, kind) {
-            case (.altitude, .airplane): v = Double(p.alt) * 3.28084
-            case (.altitude, .car):      v = Double(p.alt)
-            case (.speed, .airplane):    v = Double(p.spd) * 1.943844
-            case (.speed, .car):         v = Double(p.spd) * 3.6
+            switch profile {
+            case .altitude: v = flight ? Double(p.alt) * 3.28084 : Double(p.alt)
+            case .speed:    v = flight ? Double(p.spd) * 1.943844 : Double(p.spd) * 3.6
             }
             return Sample(id: i, date: p.date, value: v)
         }

@@ -142,10 +142,13 @@ final class CloudSync: ObservableObject {
         var chunkCount = oldChunks
         if points {
             let text = await store.pointsText(trip)
-            let lines = text.split(separator: "\n")
-            let chunks = stride(from: 0, to: lines.count, by: Self.chunkSize).map {
-                lines[$0..<min($0 + Self.chunkSize, lines.count)].joined(separator: "\n")
-            }
+            let size = Self.chunkSize
+            let chunks = await Task.detached(priority: .utility) { () -> [String] in     // off the main thread
+                let lines = text.split(separator: "\n")
+                return stride(from: 0, to: lines.count, by: size).map {
+                    lines[$0..<min($0 + size, lines.count)].joined(separator: "\n")
+                }
+            }.value
             for (i, csv) in chunks.enumerated() {
                 try await ref.collection("chunks").document(Self.chunkID(i)).setData(["i": i, "csv": csv])
             }

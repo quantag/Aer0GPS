@@ -25,6 +25,8 @@ final class TripStore: ObservableObject {
     var onDelete: (@MainActor (UUID) -> Void)?
 
     var activeTrip: Trip? { trips.first(where: \.isRecording) }
+    /// Latest GPS fix (not published: reading it doesn't make views redraw on every sensor update).
+    private(set) var lastFix: CLLocation?
 
     private let root: URL
     private var pending: [TripPoint] = []
@@ -99,7 +101,8 @@ final class TripStore: ObservableObject {
     /// Recomputes a trip's statistics from its saved points (off the main thread).
     private func recomputeStats(_ trip: Trip) async {
         let pts = await points(for: trip)
-        let stats = await Task.detached(priority: .utility) { TripStats.compute(pts) }.value
+        let kind = trip.kind
+        let stats = await Task.detached(priority: .utility) { TripStats.compute(pts, kind: kind) }.value
         guard let i = trips.firstIndex(where: { $0.id == trip.id }), !trips[i].isRecording else { return }
         trips[i].stats = stats
         save(trips[i])
@@ -202,7 +205,7 @@ final class TripStore: ObservableObject {
         guard let i = trips.firstIndex(where: \.isRecording) else { return }
         flush()
         trips[i].isRecording = false
-        trips[i].stats = TripStats.compute(activePoints)
+        trips[i].stats = TripStats.compute(activePoints, kind: trips[i].kind)
         trips[i].autoDetectAirports()
         save(trips[i])
         activePoints = []
@@ -211,6 +214,7 @@ final class TripStore: ObservableObject {
 
     /// Called for every CoreLocation fix. Keeps at most one point per second.
     func ingest(_ l: CLLocation) {
+        lastFix = l
         guard let i = trips.firstIndex(where: \.isRecording) else { return }
         let now = Date()
         // Skip invalid and cached/stale fixes (iOS replays old fixes after a restart).
@@ -224,7 +228,7 @@ final class TripStore: ObservableObject {
         let statsInterval: TimeInterval = UIApplication.shared.applicationState == .active ? 5 : 60
         if now.timeIntervalSince(lastStatsUpdate) >= statsInterval {
             lastStatsUpdate = now
-            trips[i].stats = TripStats.compute(activePoints)
+            trips[i].stats = TripStats.compute(activePoints, kind: trips[i].kind)
             trips[i].autoDetectAirports()
             save(trips[i])
         }
@@ -281,13 +285,17 @@ final class TripStore: ObservableObject {
         t.autoDetectAirports()          // e.g. switched to Airplane: fill empty codes from the track
         trips[i] = t
         save(t)
+        // Moving time depends on the type (walking counts slower speeds as moving).
+        if old.kind.movingSpeed != t.kind.movingSpeed && !t.isRecording {
+            Task { await recomputeStats(t) }
+        }
     }
 
     /// Re-reads the track, recomputes statistics and re-detects both airports (replacing typed codes).
     func redetect(_ trip: Trip) async {
         let pts = await points(for: trip)
         guard let i = trips.firstIndex(where: { $0.id == trip.id }) else { return }
-        trips[i].stats = TripStats.compute(pts)
+        trips[i].stats = TripStats.compute(pts, kind: trips[i].kind)
         trips[i].autoDetectAirports(overwrite: true)
         save(trips[i])
     }
@@ -313,13 +321,14 @@ final class TripStore: ObservableObject {
     }
 
     /// A new note at the current position: the latest GPS fix if recent, else the trip's last recorded point.
-    func newNote(_ kind: NoteKind, for trip: Trip, location: CLLocation?) -> TripNote {
+    func newNote(_ kind: NoteKind, for trip: Trip, location: CLLocation? = nil) -> TripNote {
+        let fix = location ?? lastFix
         var n = TripNote()
         n.kind = kind
         if kind != .generic { n.currency = NoteDefaults.currency }
         if kind == .fuel { n.fuelType = NoteDefaults.fuelType }
         guard trip.isRecording else { return n }        // added afterwards: no position
-        if let l = location, l.horizontalAccuracy >= 0, Date().timeIntervalSince(l.timestamp) < 60 {
+        if let l = fix, l.horizontalAccuracy >= 0, Date().timeIntervalSince(l.timestamp) < 60 {
             n.lat = l.coordinate.latitude
             n.lon = l.coordinate.longitude
             if l.verticalAccuracy >= 0 { n.alt = l.altitude }
@@ -350,19 +359,13 @@ final class TripStore: ObservableObject {
     enum ExportKind { case complete, gpx, csv, summary, notes }
 
     /// Writes export files for one trip to a temporary folder and returns their URLs.
+    /// The files are built and written off the main thread (a long trip has tens of thousands of points).
     func exportFiles(_ trip: Trip, kinds: [ExportKind]) async -> [URL] {
         let pts = await points(for: trip)
-        var files: [URL?] = []
-        for k in kinds {
-            switch k {
-            case .complete: files.append(writeExport("\(trip.fileName) complete.gpx", CompleteGPX.make(trip, points: pts)))
-            case .gpx:     files.append(writeExport("\(trip.fileName).gpx", TripExport.gpx([(trip, pts)])))
-            case .csv:     files.append(writeExport("\(trip.fileName).csv", TripExport.pointsCSV(pts)))
-            case .summary: files.append(writeExport("\(trip.fileName).txt", TripExport.summary(trip)))
-            case .notes:   files.append(writeExport("\(trip.fileName) notes.csv", TripExport.notesCSV([trip])))
-            }
-        }
-        return files.compactMap { $0 }
+        let result = await Task.detached(priority: .userInitiated) {
+            Self.writeFiles(kinds.map { Self.render(trip, pts, $0) })
+        }.value
+        return finish(result)
     }
 
     /// Logbook CSV (one row per trip), one GPX with every track and note, and a notes CSV if there are notes.
@@ -371,38 +374,63 @@ final class TripStore: ObservableObject {
         for t in trips.sorted(by: { $0.date < $1.date }) {
             all.append((t, await points(for: t)))
         }
+        let snapshot = trips
         let stamp = Fmt.day.string(from: Date())
-        return [
-            writeExport("AeroGPS logbook \(stamp).csv", TripExport.logbookCSV(trips)),
-            writeExport("AeroGPS all tracks \(stamp).gpx", TripExport.gpx(all)),
-            trips.contains { !$0.tripNotes.isEmpty }
-                ? writeExport("AeroGPS notes \(stamp).csv", TripExport.notesCSV(trips)) : nil,
-        ].compactMap { $0 }
+        let result = await Task.detached(priority: .userInitiated) { () -> ([URL], String?) in
+            var files = [("AeroGPS logbook \(stamp).csv", TripExport.logbookCSV(snapshot)),
+                         ("AeroGPS all tracks \(stamp).gpx", TripExport.gpx(all))]
+            if snapshot.contains(where: { !$0.tripNotes.isEmpty }) {
+                files.append(("AeroGPS notes \(stamp).csv", TripExport.notesCSV(snapshot)))
+            }
+            return Self.writeFiles(files)
+        }.value
+        return finish(result)
     }
 
     /// One complete GPX per trip (track, details, notes) — a full backup of every trip.
     func exportAllComplete() async -> [URL] {
-        var files: [URL] = []
+        var urls: [URL] = []
         for t in trips.sorted(by: { $0.date < $1.date }) {
             let pts = await points(for: t)
-            if let url = writeExport("\(t.fileName) complete.gpx", CompleteGPX.make(t, points: pts)) {
-                files.append(url)
-            }
+            let result = await Task.detached(priority: .userInitiated) {
+                Self.writeFiles([Self.render(t, pts, .complete)])
+            }.value
+            urls += finish(result)
         }
-        return files
+        return urls
     }
 
-    private func writeExport(_ name: String, _ text: String) -> URL? {
+    private nonisolated static func render(_ trip: Trip, _ pts: [TripPoint], _ kind: ExportKind) -> (String, String) {
+        switch kind {
+        case .complete: return ("\(trip.fileName) complete.gpx", CompleteGPX.make(trip, points: pts))
+        case .gpx:      return ("\(trip.fileName).gpx", TripExport.gpx([(trip, pts)]))
+        case .csv:      return ("\(trip.fileName).csv", TripExport.pointsCSV(pts))
+        case .summary:  return ("\(trip.fileName).txt", TripExport.summary(trip))
+        case .notes:    return ("\(trip.fileName) notes.csv", TripExport.notesCSV([trip]))
+        }
+    }
+
+    /// Writes (name, text) pairs to the temporary Export folder. Returns the written files and the last error.
+    private nonisolated static func writeFiles(_ files: [(String, String)]) -> ([URL], String?) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Export", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appendingPathComponent(name)
-        do {
-            try text.write(to: url, atomically: true, encoding: .utf8)
-            return url
-        } catch {
-            lastError = "Export failed: \(error.localizedDescription)"
-            return nil
+        var urls: [URL] = []
+        var failure: String?
+        for (name, text) in files {
+            let url = folder.appendingPathComponent(name)
+            do {
+                try text.write(to: url, atomically: true, encoding: .utf8)
+                urls.append(url)
+            } catch {
+                failure = "Export failed: \(error.localizedDescription)"
+            }
         }
+        return (urls, failure)
+    }
+
+    private func finish(_ result: ([URL], String?)) -> [URL] {
+        if let failure = result.1 { lastError = failure }
+        return result.0
     }
 
     // MARK: - Totals

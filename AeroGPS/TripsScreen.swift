@@ -2,10 +2,10 @@ import SwiftUI
 import CoreLocation
 import UIKit
 
-/// Trips tab: record flights and drives, list saved trips, overall statistics, export the logbook.
+/// Trips tab: record trips (flights, drives, train and bike rides, walks, voyages), list saved trips,
+/// overall statistics, export the logbook.
 struct TripsScreen: View {
     @EnvironmentObject private var store: TripStore
-    @EnvironmentObject private var sensors: SensorManager
     @EnvironmentObject private var cloud: CloudSync
 
     @State private var newTrip: Trip?
@@ -17,6 +17,9 @@ struct TripsScreen: View {
     /// nil = all types
     @State private var filter: TripKind?
     @State private var noteSheet: NoteSheet?
+    /// Type selected for the next "Start trip" (remembered between launches).
+    @AppStorage("trips.startKind") private var startKindRaw = TripKind.airplane.rawValue
+    private var startKind: TripKind { TripKind(rawValue: startKindRaw) ?? .airplane }
 
     private var finished: [Trip] {
         store.trips.filter { !$0.isRecording && (filter == nil || $0.kind == filter) }
@@ -29,15 +32,9 @@ struct TripsScreen: View {
                 recordingSection
                 if hasFinished {
                     Section {
-                        Picker("Type", selection: $filter) {
-                            Text("All").tag(TripKind?.none)
-                            ForEach(TripKind.allCases) { k in
-                                Label(k.name, systemImage: k.icon).tag(Optional(k))
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets())
+                        filterChips
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets())
                     }
                     totalsSection
                 }
@@ -115,13 +112,13 @@ struct TripsScreen: View {
         if let t = store.activeTrip {
             Section {
                 NavigationLink(value: t.id) {
-                    RecordingCard(trip: t, location: sensors.location)
+                    RecordingCard(trip: t, location: store.lastFix)
                 }
                 // One tap per note type: quick to use on the road.
                 HStack(spacing: 8) {
                     ForEach(NoteKind.allCases) { k in
                         Button {
-                            noteSheet = NoteSheet(tripID: t.id, note: store.newNote(k, for: t, location: sensors.location),
+                            noteSheet = NoteSheet(tripID: t.id, note: store.newNote(k, for: t),
                                                   isNew: true)
                         } label: {
                             VStack(spacing: 3) {
@@ -156,39 +153,87 @@ struct TripsScreen: View {
             }
         } else {
             Section {
-                HStack(spacing: 12) {
-                    startButton(.airplane, "Start flight")
-                    startButton(.car, "Start drive")
+                VStack(spacing: 12) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                        ForEach(TripKind.allCases) { kind in
+                            kindTile(kind)
+                        }
+                    }
+                    Button {
+                        store.startRecording(Trip(kind: startKind))
+                    } label: {
+                        Label("Start trip", systemImage: "record.circle")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .foregroundColor(.white)
+                            .background(Color.red)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(.plain)
                 }
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
                 Button {
-                    newTrip = Trip()
+                    newTrip = Trip(kind: startKind)
                 } label: {
                     Label("New trip with details…", systemImage: "square.and.pencil")
                 }
             } footer: {
-                Text("Flights: departure and arrival airports are detected from takeoff and landing. "
-                     + "Drives: the route is optional. Details can be added or corrected at any time.")
+                Text(startKind == .airplane
+                     ? "Departure and arrival airports are detected from takeoff and landing. "
+                       + "Details can be added or corrected at any time."
+                     : "The route is optional. Details can be added or corrected at any time.")
             }
         }
     }
 
-    private func startButton(_ kind: TripKind, _ title: String) -> some View {
-        Button {
-            store.startRecording(Trip(kind: kind))
+    /// Selectable trip type for the next "Start trip".
+    private func kindTile(_ kind: TripKind) -> some View {
+        let selected = kind == startKind
+        return Button {
+            startKindRaw = kind.rawValue
         } label: {
-            VStack(spacing: 6) {
-                Image(systemName: kind.icon).font(.title2)
-                Text(title).font(.subheadline.weight(.semibold))
+            VStack(spacing: 5) {
+                Image(systemName: kind.icon).font(.title3)
+                Text(kind.name).font(.caption.weight(.semibold))
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .background(Color(.secondarySystemGroupedBackground))
+            .padding(.vertical, 10)
+            .foregroundColor(selected ? .white : kind.color)
+            .background(selected ? kind.color : Color(.secondarySystemGroupedBackground))
             .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(alignment: .topTrailing) {
-                Image(systemName: "record.circle").foregroundColor(.red).padding(8)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// "All" plus one chip per type that has trips.
+    private var filterChips: some View {
+        let kinds = TripKind.allCases.filter { k in store.trips.contains { !$0.isRecording && $0.kind == k } }
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chip(nil)
+                ForEach(kinds) { chip($0) }
             }
+        }
+    }
+
+    private func chip(_ kind: TripKind?) -> some View {
+        let selected = filter == kind
+        return Button {
+            filter = kind
+        } label: {
+            HStack(spacing: 5) {
+                if let kind { Image(systemName: kind.icon) }
+                Text(kind?.filterName ?? "All")
+            }
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .foregroundColor(selected ? .white : .primary)
+            .background(selected ? (kind?.color ?? Color.accentColor) : Color(.secondarySystemGroupedBackground))
+            .clipShape(Capsule())
         }
         .buttonStyle(.plain)
     }
@@ -199,8 +244,8 @@ struct TripsScreen: View {
         let t = store.totals(filter)
         // Mixed totals in metric units; flights in aviation units.
         let units: TripKind = filter ?? .car
-        let noun = filter == .airplane ? "Flights" : filter == .car ? "Drives" : "Trips"
-        let timeLabel = filter == .airplane ? "Air time" : filter == .car ? "Driving time" : "Travel time"
+        let noun = filter?.plural ?? "Trips"
+        let timeLabel = filter?.travelTimeLabel ?? "Travel time"
         return Section(filter == nil ? "All trips" : "All \(noun.lowercased())") {
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
                 GridRow {
@@ -209,8 +254,8 @@ struct TripsScreen: View {
                 }
                 GridRow {
                     stat("Distance", t.distance > 0 ? "\(Fmt.group(t.distance / 1000)) km" : "—")
-                    if filter == .car {
-                        stat("Avg speed", t.travelTime > 60 ? Fmt.speedShort(t.distance / t.travelTime, .car) : "—")
+                    if let f = filter, f != .airplane {
+                        stat("Avg speed", t.travelTime > 60 ? Fmt.speedShort(t.distance / t.travelTime, f) : "—")
                     } else {
                         stat("Airports", t.airports > 0 ? "\(t.airports) in \(t.countries) countr\(t.countries == 1 ? "y" : "ies")" : "—")
                     }
@@ -269,7 +314,7 @@ struct TripsScreen: View {
                 }
             }
         } header: {
-            Text(filter == .airplane ? "Flights" : filter == .car ? "Drives" : "Trips")
+            Text(filter?.plural ?? "Trips")
         } footer: {
             if !finished.isEmpty {
                 if cloud.uid == nil {
@@ -296,7 +341,7 @@ struct TripRow: View {
         let s = trip.stats
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: trip.kind.icon)
-                .foregroundColor(trip.isFlight ? .blue : .green)
+                .foregroundColor(trip.kind.color)
                 .frame(width: 22)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 3) {
@@ -323,7 +368,7 @@ struct TripRow: View {
                     if trip.isFlight {
                         if s.maxAltitude != nil { Label(Fmt.altitudeShort(s.maxAltitude, .airplane), systemImage: "arrow.up") }
                     } else if s.maxSpeed > 0 {
-                        Label(Fmt.speedShort(s.maxSpeed, .car), systemImage: "speedometer")
+                        Label(Fmt.speedShort(s.maxSpeed, trip.kind), systemImage: "speedometer")
                     }
                 }
                 .font(.caption)
@@ -332,6 +377,19 @@ struct TripRow: View {
             }
         }
         .padding(.vertical, 2)
+    }
+}
+
+extension TripKind {
+    var color: Color {
+        switch self {
+        case .airplane: return .blue
+        case .car:      return .green
+        case .train:    return .purple
+        case .bike:     return .orange
+        case .foot:     return .teal
+        case .ship:     return .cyan
+        }
     }
 }
 
@@ -432,7 +490,7 @@ struct RecordingCard: View {
         if s.pointCount == 0 { return "Waiting for the first GPS fix…" }
         if !trip.isFlight {
             let moving = (l?.speed ?? 0) >= 1.5
-            return (moving ? "Driving" : "Stopped") + " · driving time \(Fmt.duration(s.movingTime))"
+            return (moving ? "Moving" : "Stopped") + " · \(trip.kind.travelTimeLabel.lowercased()) \(Fmt.duration(s.movingTime))"
         }
         if let landing = s.landing {
             return "Landed \(Fmt.localTime(landing, trip.toAirport))" + (trip.to.isEmpty ? "" : " at \(trip.to)")
@@ -478,7 +536,6 @@ struct TripEditView: View {
                             Label(k.name, systemImage: k.icon).tag(k)
                         }
                     }
-                    .pickerStyle(.segmented)
                 }
                 if trip.isFlight { flightFields } else { driveFields }
                 Section("Comment") {
@@ -543,10 +600,12 @@ struct TripEditView: View {
         } header: {
             Text("Route")
         } footer: {
-            Text("Optional — drive wherever you like; the track is recorded either way.")
+            Text("Optional — go wherever you like; the track is recorded either way.")
         }
-        Section("Vehicle") {
-            TextField("Optional, e.g. Tesla Model Y", text: $trip.vehicle)
+        if let label = trip.kind.vehicleLabel {
+            Section(label) {
+                TextField(trip.kind.vehiclePlaceholder, text: $trip.vehicle)
+            }
         }
     }
 
