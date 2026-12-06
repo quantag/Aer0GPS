@@ -1,0 +1,28 @@
+# Apache config for aerogps.site (needs mod_rewrite and mod_headers; AllowOverride All).
+# Firebase Hosting ignores this file and uses firebase.json instead.
+Options -MultiViews
+DirectoryIndex index.html
+AddDefaultCharset UTF-8
+AddType text/javascript .js
+AddType application/json .json
+
+RewriteEngine On
+
+# Old page names → new ones
+RewriteRule ^aerogps\.html$ / [R=301,L]
+RewriteRule ^aerogps-support\.html$ /support [R=301,L]
+RewriteRule ^aerogps-privacy\.html$ /privacy [R=301,L]
+
+# /support → support.html (clean URLs, like firebase.json)
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteCond %{REQUEST_FILENAME}.html -f
+RewriteRule ^(.+?)/?$ $1.html [L]
+
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  <FilesMatch "\.json$">
+    Header set Cache-Control "public, max-age=86400"
+  </FilesMatch>
+</IfModule>
