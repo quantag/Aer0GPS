@@ -125,7 +125,7 @@
   }
   .primary:disabled { opacity: .55; cursor: default; }
   .grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-  .mapcard { overflow: hidden; position: sticky; top: 16px; }
+  .mapcard { overflow: hidden; }
   #map { height: 520px; background: var(--chip); }
   .chartcard { padding: 14px 16px 10px; margin-top: 16px; }
   .chartcard .ch { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
@@ -168,6 +168,16 @@
   .note .nd { font-size: 13px; color: var(--muted); white-space: pre-wrap; }
   .note .nt { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
   .comment { font-size: 14px; white-space: pre-wrap; margin-top: 8px; }
+  .sharedby { color: var(--muted); font-size: 14px; margin-bottom: 14px; }
+  .linkbtn.on { border-color: var(--accent); color: var(--accent); }
+  .sharebox { padding: 16px 18px; margin: -4px 0 18px; }
+  .sharebox h2 { font-size: 16px; margin: 0 0 4px; }
+  .sharebox p { color: var(--muted); font-size: 14px; margin: 0 0 12px; max-width: 46em; }
+  .sharelink { display: flex; gap: 8px; }
+  .sharelink input { flex: 1; min-width: 0; font: 14px var(--mono); padding: 9px 11px; border-radius: 9px;
+                     border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .shareacts { display: flex; gap: 16px; align-items: center; margin-top: 10px; font-size: 14px; }
+  .danger { background: none; border: 0; color: var(--danger); cursor: pointer; padding: 0; font-size: 14px; }
   .badge { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--chip); color: var(--muted); }
 
   /* Map markers */
@@ -186,7 +196,6 @@
 
   @media (max-width: 900px) {
     .grid { grid-template-columns: 1fr; }
-    .mapcard { position: static; }
     #map { height: 380px; }
     .tiles { grid-template-columns: repeat(2, 1fr); }
   }

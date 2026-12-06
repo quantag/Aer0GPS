@@ -18,8 +18,11 @@ const state = {
   loaded: false,
   loadError: null,
   filter: "all",
-  points: new Map(),   // trip id → points (or a Promise while loading)
+  points: new Map(),   // trip key → points (or a Promise while loading)
   profile: "altitude",
+  shared: new Map(),   // own trips: trip doc id → shareId
+  shareOpen: false,    // the Share panel is open on the trip page
+  public: new Map(),   // shareId → trip | {error} | Promise, for shared links (#/s/<shareId>)
 };
 
 // ---------- Views ----------
@@ -38,6 +41,8 @@ function message(html) {
 }
 
 function render() {
+  const sh = location.hash.match(/^#\/s\/([A-Za-z0-9]+)/);
+  if (sh) return renderShared(sh[1]);
   const m = location.hash.match(/^#\/trip\/([^/?]+)/);
   if (m) return renderDetail(decodeURIComponent(m[1]));
   if (state.user) {
@@ -50,7 +55,7 @@ function render() {
   if (!state.authKnown && state.fb) return loading();
   show("signin");
 }
-window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
+window.addEventListener("hashchange", () => { state.shareOpen = false; render(); window.scrollTo(0, 0); });
 
 // ---------- Firebase ----------
 
@@ -69,6 +74,7 @@ async function initFirebase() {
     ]);
     const fapp = app.initializeApp(firebaseConfig);
     state.fb = { auth: auth.getAuth(fapp), db: fs.getFirestore(fapp), mod: auth, fs };
+    if (/^#\/s\//.test(location.hash)) render();
     auth.getRedirectResult(state.fb.auth).catch(showAuthError);
     auth.onAuthStateChanged(state.fb.auth, (u) => {
       state.authKnown = true;
@@ -77,6 +83,7 @@ async function initFirebase() {
       showUser();
       if (changed) {
         state.trips = []; state.points = new Map(); state.loaded = false; state.loadError = null; state.filter = "all";
+        state.shared = new Map();
         if (u) loadTrips();
       }
       render();
@@ -147,8 +154,13 @@ async function loadTrips() {
   state.loaded = false; state.loadError = null;
   render();
   try {
-    const snap = await fs.getDocs(fs.collection(db, "users", uid, "trips"));
+    const [snap, shared] = await Promise.all([
+      fs.getDocs(fs.collection(db, "users", uid, "trips")),
+      fs.getDocs(fs.collection(db, "users", uid, "shared")).catch((e) => (console.warn(e), null)),
+    ]);
     if (!state.user || state.user.uid !== uid) return;
+    state.shared = new Map();
+    if (shared) shared.forEach((d) => { if (d.data().shareId) state.shared.set(d.id, d.data().shareId); });
     const trips = [];
     snap.forEach((d) => {
       const r = d.data();
@@ -158,6 +170,7 @@ async function loadTrips() {
         t.id = t.id || d.id;
         t.docId = d.id;
         t.key = t.id;
+        t.owner = uid;
         t.chunks = r.chunks || 0;
         trips.push(t);
       } catch (e) { console.warn("Skipping trip", d.id, e); }
@@ -165,6 +178,9 @@ async function loadTrips() {
     trips.sort((a, b) => M.tripDate(b) - M.tripDate(a));
     state.trips = trips;
     state.loaded = true;
+    // Trips deleted in the app: stop sharing them.
+    const ids = new Set(trips.map((t) => t.docId));
+    for (const [tripId, shareId] of state.shared) if (!ids.has(tripId)) unshare(tripId, shareId).catch(() => {});
   } catch (e) {
     console.error(e);
     state.loadError = e && e.code === "permission-denied"
@@ -176,18 +192,18 @@ async function loadTrips() {
 
 function loadPoints(t) {
   if (t.points) return Promise.resolve(t.points);
-  if (state.points.has(t.id)) return Promise.resolve(state.points.get(t.id));
+  if (state.points.has(t.key)) return Promise.resolve(state.points.get(t.key));
   const { db, fs } = state.fb;
-  const p = fs.getDocs(fs.collection(db, "users", state.user.uid, "trips", t.docId, "chunks")).then((snap) => {
+  const p = fs.getDocs(fs.collection(db, "users", t.owner, "trips", t.docId, "chunks")).then((snap) => {
     const chunks = [];
     snap.forEach((d) => chunks.push(d.data()));
     chunks.sort((a, b) => (a.i || 0) - (b.i || 0));
     const pts = M.parsePoints(chunks.map((c) => c.csv || "").join("\n"));
-    state.points.set(t.id, pts);
+    state.points.set(t.key, pts);
     return pts;
   });
-  state.points.set(t.id, p);
-  p.catch(() => state.points.delete(t.id));
+  state.points.set(t.key, p);
+  p.catch(() => state.points.delete(t.key));
   return p;
 }
 
@@ -275,6 +291,7 @@ function tripCard(t) {
   if (fl) { if (s.maxAltitude != null) facts.push(`↑ ${M.altitudeShort(s.maxAltitude, "airplane")}`); }
   else if (s.maxSpeed > 0) facts.push(`⏱ ${M.speedShort(s.maxSpeed, t.kind)}`);
   if (t.tripNotes.length) facts.push(`📝 ${t.tripNotes.length}`);
+  if (state.shared.has(t.docId)) facts.push("🔗 Shared");
   return `<a class="card trip" href="#/trip/${encodeURIComponent(t.key)}" style="--k:${k.color}">
     <div class="kicon" title="${esc(k.name)}">${k.emoji}</div>
     <div class="body">
@@ -291,7 +308,8 @@ function tripCard(t) {
 let map = null, hoverMarker = null, currentTrip = null;
 
 function findTrip(id) {
-  return allTrips().find((t) => t.key === id);
+  const pub = [...state.public.values()].find((t) => t && t.key === id);
+  return pub || allTrips().find((t) => t.key === id);
 }
 
 function renderDetail(id) {
@@ -306,8 +324,12 @@ function renderDetail(id) {
   currentTrip = t;
   const k = M.KINDS[t.kind], fl = M.isFlight(t), s = t.stats;
   const v = $("view-detail");
+  const pub = !!t.shareId;
+  const canShare = !pub && !!t.owner;
+  const shareId = canShare ? state.shared.get(t.docId) : null;
   v.innerHTML = `
-    <a class="back" href="#/">‹ All trips</a>
+    ${pub ? `<div class="sharedby">🔗 Shared trip · recorded with <a href="/">AeroGPS</a>${state.user ? ' · <a href="#/">My trips</a>' : ""}</div>`
+          : '<a class="back" href="#/">‹ All trips</a>'}
     <div class="dhead" style="--k:${k.color}">
       <div class="kicon">${k.emoji}</div>
       <div>
@@ -316,8 +338,11 @@ function renderDetail(id) {
           ${t.isRecording ? ' · <span class="rec">● Recording</span>' : ""}
           ${t.fileName ? ` · <span class="badge">${esc(t.fileName)}</span>` : ""}</div>
       </div>
-      <div class="actions"><button class="primary" id="gpx" ${s.pointCount || t.points ? "" : "disabled"}>⤓ Complete GPX</button></div>
+      <div class="actions">
+        ${canShare ? `<button class="linkbtn${shareId ? " on" : ""}" id="share">${shareId ? "🔗 Shared" : "🔗 Share"}</button>` : ""}
+        <button class="primary" id="gpx" ${s.pointCount || t.points ? "" : "disabled"}>⤓ Complete GPX</button></div>
     </div>
+    ${canShare ? `<div class="card sharebox" id="sharebox" ${state.shareOpen ? "" : "hidden"}>${shareBoxHTML(t, shareId)}</div>` : ""}
     <div class="grid">
       <div>
         <div class="card mapcard"><div id="map"></div></div>
@@ -338,12 +363,16 @@ function renderDetail(id) {
   document.title = `${M.title(t)} – AeroGPS`;
 
   $("gpx").onclick = () => downloadGPX(t);
+  if (canShare) {
+    $("share").onclick = () => { state.shareOpen = !state.shareOpen; $("sharebox").hidden = !state.shareOpen; };
+    wireShareBox(t);
+  }
   for (const b of v.querySelectorAll(".seg button")) b.onclick = () => { state.profile = b.dataset.p; drawChart(t, currentPoints); };
   for (const n of v.querySelectorAll(".note.pos")) n.onclick = () => focusNote(n.dataset.id);
 
   initMap(t);
   currentPoints = null;
-  const p = t.points ? Promise.resolve(t.points) : state.user ? loadPoints(t) : Promise.resolve([]);
+  const p = t.points ? Promise.resolve(t.points) : t.owner ? loadPoints(t) : Promise.resolve([]);
   if (!s.pointCount && !t.points) return;
   p.then((pts) => {
     if (currentTrip !== t) return;
@@ -436,6 +465,106 @@ function detailsHTML(t) {
   return `<section class="card"><h2>Details</h2>
     ${row("Flight", dash(t.flightNumber))}${row("Airline", dash(t.airline))}${row("Aircraft", dash(t.aircraft))}${row("Seat", dash(t.seat))}
     ${t.notes ? `<div class="comment">${esc(t.notes)}</div>` : ""}</section>`;
+}
+
+// ---------- Sharing ----------
+
+const shareURL = (id) => `${location.origin}${location.pathname}#/s/${id}`;
+
+function shareBoxHTML(t, shareId) {
+  const where = M.isFlight(t) ? "" : " The map shows where the trip starts and ends.";
+  if (!shareId) return `<h2>Share this trip</h2>
+    <p>Create a link that anyone can open without signing in. It shows this trip only: the map, statistics,
+    notes (with prices) and details.${esc(where)} The link can't be guessed, and you can turn it off at any time.</p>
+    <button class="primary" id="sharecreate">Create link</button><div class="error" id="shareerr" hidden></div>`;
+  return `<h2>Shared</h2>
+    <p>Anyone with this link can see this trip.</p>
+    <div class="sharelink"><input id="shareurl" readonly value="${esc(shareURL(shareId))}">
+      <button class="primary" id="sharecopy">Copy</button></div>
+    <div class="shareacts"><a href="#/s/${esc(shareId)}" target="_blank" rel="noopener">Open</a>
+      <button class="danger" id="shareoff">Stop sharing</button></div>
+    <div class="error" id="shareerr" hidden></div>`;
+}
+
+function wireShareBox(t) {
+  const box = $("sharebox");
+  const err = (e) => { console.error(e); const el = $("shareerr"); el.hidden = false; el.textContent = "That didn't work. Check your connection and try again."; };
+  const refresh = () => { box.innerHTML = shareBoxHTML(t, state.shared.get(t.docId)); wireShareBox(t);
+    const b = $("share"), on = state.shared.has(t.docId);
+    b.textContent = on ? "🔗 Shared" : "🔗 Share"; b.classList.toggle("on", on); };
+  const create = $("sharecreate"), copy = $("sharecopy"), off = $("shareoff");
+  if (create) create.onclick = async () => {
+    create.disabled = true;
+    try { await share(t); refresh(); } catch (e) { create.disabled = false; err(e); }
+  };
+  if (copy) copy.onclick = async () => {
+    const input = $("shareurl");
+    try { await navigator.clipboard.writeText(input.value); } catch { input.select(); document.execCommand("copy"); }
+    copy.textContent = "Copied"; setTimeout(() => { if (copy.isConnected) copy.textContent = "Copy"; }, 1500);
+  };
+  if (off) off.onclick = async () => {
+    off.disabled = true;
+    try { await unshare(t.docId, state.shared.get(t.docId)); refresh(); } catch (e) { off.disabled = false; err(e); }
+  };
+}
+
+function randomId(n = 20) {
+  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  const b = crypto.getRandomValues(new Uint8Array(n * 2));
+  let s = "";
+  for (const x of b) { if (x < 232) s += abc[x % 58]; if (s.length === n) break; }
+  return s.length === n ? s : randomId(n);
+}
+
+async function share(t) {
+  const { db, fs } = state.fb, uid = state.user.uid, id = randomId();
+  const created = Math.floor(Date.now() / 1000);
+  const b = fs.writeBatch(db);
+  b.set(fs.doc(db, "shares", id), { uid, tripId: t.docId, created });
+  b.set(fs.doc(db, "users", uid, "shared", t.docId), { shareId: id, created });
+  await b.commit();
+  state.shared.set(t.docId, id);
+}
+
+async function unshare(tripId, shareId) {
+  const { db, fs } = state.fb, uid = state.user.uid;
+  const b = fs.writeBatch(db);
+  b.delete(fs.doc(db, "users", uid, "shared", tripId));
+  if (shareId) b.delete(fs.doc(db, "shares", shareId));
+  await b.commit();
+  state.shared.delete(tripId);
+}
+
+/** #/s/<shareId>: a trip someone shared, readable without signing in. */
+function renderShared(id) {
+  if (!configured) return message("<h1>Not available</h1><p>Shared trips can't be shown on this site yet.</p>");
+  if (!state.fb) return loading("Loading trip…");
+  const v = state.public.get(id);
+  if (v === undefined) {
+    const { db, fs } = state.fb;
+    const p = (async () => {
+      const sd = await fs.getDoc(fs.doc(db, "shares", id));
+      if (!sd.exists()) return { error: "gone" };
+      const { uid, tripId } = sd.data();
+      const td = await fs.getDoc(fs.doc(db, "users", uid, "trips", tripId));
+      const r = td.exists() ? td.data() : null;
+      if (!r || r.deleted || typeof r.json !== "string") return { error: "gone" };
+      const t = M.parseTripJSON(r.json);
+      Object.assign(t, { docId: tripId, owner: uid, shareId: id, key: "s:" + id });
+      return t;
+    })().catch((e) => ({ error: e && e.code === "permission-denied" ? "gone" : "network" }));
+    state.public.set(id, p);
+    p.then((r) => { state.public.set(id, r); if (location.hash.startsWith("#/s/" + id)) render(); });
+    return loading("Loading trip…");
+  }
+  if (v instanceof Promise) return loading("Loading trip…");
+  if (v.error) {
+    if (v.error === "network") state.public.delete(id);
+    return message(v.error === "gone"
+      ? `<h1>Trip not available</h1><p>This link doesn't exist or its owner stopped sharing it.</p><a class="primary" href="/" style="text-decoration:none">AeroGPS</a>`
+      : `<h1>Couldn't load the trip</h1><p>Check your connection and reload the page.</p>`);
+  }
+  return renderDetail(v.key);
 }
 
 // ---------- Map ----------
