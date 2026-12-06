@@ -1,0 +1,669 @@
+// AeroGPS "My trips" page: sign in (Apple / Google via Firebase), list the trips the app backed up to
+// Firestore (users/{uid}/trips, points in users/{uid}/trips/{id}/chunks), show one trip with map,
+// statistics, notes and chart, and download it as Complete GPX. Complete GPX files can also be opened
+// locally without signing in.
+import * as M from "./model.js";
+import { firebaseConfig } from "./firebase-config.js";
+
+const SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const state = {
+  fb: null,            // {auth, db, mod: {auth fns}, fs: {firestore fns}}
+  user: null,
+  authKnown: false,
+  trips: [],           // cloud trips
+  files: [],           // trips opened from GPX files: {trip, points}
+  loaded: false,
+  loadError: null,
+  filter: "all",
+  points: new Map(),   // trip id → points (or a Promise while loading)
+  profile: "altitude",
+};
+
+// ---------- Views ----------
+
+const VIEWS = ["loading", "signin", "list", "detail", "message"];
+function show(name) {
+  for (const v of VIEWS) $("view-" + v).hidden = v !== name;
+}
+function loading(text = "Loading…") {
+  $("view-loading").innerHTML = `<div class="spinner"></div>${esc(text)}`;
+  show("loading");
+}
+function message(html) {
+  $("view-message").innerHTML = `<div class="card signin">${html}</div>`;
+  show("message");
+}
+
+function render() {
+  const m = location.hash.match(/^#\/trip\/([^/?]+)/);
+  if (m) return renderDetail(decodeURIComponent(m[1]));
+  if (state.user) {
+    if (state.loadError) return message(`<h1>Couldn't load trips</h1><p>${esc(state.loadError)}</p>
+      <button class="primary" id="retry">Try again</button>`), ($("retry").onclick = () => loadTrips());
+    if (!state.loaded) return loading("Loading your trips…");
+    return renderList();
+  }
+  if (state.files.length) return renderList();
+  if (!state.authKnown && state.fb) return loading();
+  show("signin");
+}
+window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
+
+// ---------- Firebase ----------
+
+const configured = !Object.values(firebaseConfig).some((v) => String(v).startsWith("REPLACE"));
+
+async function initFirebase() {
+  if (!configured) {
+    signinError("Sign-in isn't set up on this site yet. You can still open a Complete GPX file.");
+    disableSignin();
+    state.authKnown = true;
+    return render();
+  }
+  try {
+    const [app, auth, fs] = await Promise.all([
+      import(SDK + "firebase-app.js"), import(SDK + "firebase-auth.js"), import(SDK + "firebase-firestore-lite.js"),
+    ]);
+    const fapp = app.initializeApp(firebaseConfig);
+    state.fb = { auth: auth.getAuth(fapp), db: fs.getFirestore(fapp), mod: auth, fs };
+    auth.getRedirectResult(state.fb.auth).catch(showAuthError);
+    auth.onAuthStateChanged(state.fb.auth, (u) => {
+      state.authKnown = true;
+      const changed = (u && u.uid) !== (state.user && state.user.uid);
+      state.user = u;
+      showUser();
+      if (changed) {
+        state.trips = []; state.points = new Map(); state.loaded = false; state.loadError = null; state.filter = "all";
+        if (u) loadTrips();
+      }
+      render();
+    });
+  } catch (e) {
+    console.error(e);
+    state.authKnown = true;
+    signinError("Couldn't load the sign-in service. Check your connection or content blocker and reload the page.");
+    disableSignin();
+    render();
+  }
+}
+
+function disableSignin() { $("apple").disabled = true; $("google").disabled = true; }
+function signinError(text) {
+  const el = $("signin-error");
+  el.textContent = text || "";
+  el.hidden = !text;
+}
+
+function showAuthError(e) {
+  const c = e && e.code;
+  if (!c || c === "auth/popup-closed-by-user" || c === "auth/cancelled-popup-request" || c === "auth/user-cancelled") return;
+  const texts = {
+    "auth/account-exists-with-different-credential":
+      "This email already belongs to an account that uses the other sign-in method. Sign in the way you did in the app.",
+    "auth/operation-not-allowed": "This sign-in method isn't enabled yet.",
+    "auth/unauthorized-domain": "Sign-in isn't allowed on this web address yet.",
+    "auth/network-request-failed": "Network error. Check your connection and try again.",
+    "auth/invalid-credential": "Sign-in failed. Please try again.",
+  };
+  console.error(e);
+  signinError(texts[c] || `Sign-in failed (${c}).`);
+}
+
+async function signIn(which) {
+  if (!state.fb) return;
+  signinError("");
+  const { mod, auth } = state.fb;
+  let provider;
+  if (which === "apple") {
+    provider = new mod.OAuthProvider("apple.com");
+    provider.addScope("email"); provider.addScope("name");
+  } else {
+    provider = new mod.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+  }
+  try {
+    await mod.signInWithPopup(auth, provider);
+  } catch (e) {
+    if (e && e.code === "auth/popup-blocked") return mod.signInWithRedirect(auth, provider).catch(showAuthError);
+    showAuthError(e);
+  }
+}
+
+function showUser() {
+  const u = state.user;
+  $("user").hidden = !u;
+  if (!u) return;
+  $("who").textContent = u.displayName || u.email || "Signed in";
+  const img = $("avatar");
+  if (u.photoURL) { img.src = u.photoURL; img.hidden = false; } else img.hidden = true;
+}
+
+async function loadTrips() {
+  const { db, fs } = state.fb;
+  const uid = state.user.uid;
+  state.loaded = false; state.loadError = null;
+  render();
+  try {
+    const snap = await fs.getDocs(fs.collection(db, "users", uid, "trips"));
+    if (!state.user || state.user.uid !== uid) return;
+    const trips = [];
+    snap.forEach((d) => {
+      const r = d.data();
+      if (r.deleted || typeof r.json !== "string") return;
+      try {
+        const t = M.parseTripJSON(r.json);
+        t.id = t.id || d.id;
+        t.docId = d.id;
+        t.key = t.id;
+        t.chunks = r.chunks || 0;
+        trips.push(t);
+      } catch (e) { console.warn("Skipping trip", d.id, e); }
+    });
+    trips.sort((a, b) => M.tripDate(b) - M.tripDate(a));
+    state.trips = trips;
+    state.loaded = true;
+  } catch (e) {
+    console.error(e);
+    state.loadError = e && e.code === "permission-denied"
+      ? "Access was denied. Try signing out and in again."
+      : "Check your connection and try again.";
+  }
+  render();
+}
+
+function loadPoints(t) {
+  if (t.points) return Promise.resolve(t.points);
+  if (state.points.has(t.id)) return Promise.resolve(state.points.get(t.id));
+  const { db, fs } = state.fb;
+  const p = fs.getDocs(fs.collection(db, "users", state.user.uid, "trips", t.docId, "chunks")).then((snap) => {
+    const chunks = [];
+    snap.forEach((d) => chunks.push(d.data()));
+    chunks.sort((a, b) => (a.i || 0) - (b.i || 0));
+    const pts = M.parsePoints(chunks.map((c) => c.csv || "").join("\n"));
+    state.points.set(t.id, pts);
+    return pts;
+  });
+  state.points.set(t.id, p);
+  p.catch(() => state.points.delete(t.id));
+  return p;
+}
+
+// ---------- Files ----------
+
+$("file").addEventListener("change", async (ev) => {
+  const files = [...ev.target.files];
+  ev.target.value = "";
+  let opened = null;
+  const errors = [];
+  for (const f of files) {
+    try {
+      const { trip, points } = M.parseGPX(await f.text(), f.name.replace(/\.gpx$/i, ""));
+      trip.key = "file-" + (state.files.length + 1);
+      trip.points = points;
+      trip.fileName = f.name;
+      state.files.push(trip);
+      opened = trip;
+    } catch (e) {
+      errors.push(`${f.name}: ${e.message}`);
+    }
+  }
+  if (errors.length) alertBox(errors.join("\n"));
+  if (opened) {
+    if (files.length === 1) location.hash = `#/trip/${opened.key}`;
+    else { location.hash = "#/"; render(); }
+  }
+});
+document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-open-file]")) $("file").click();
+});
+function alertBox(text) {
+  if (!$("view-signin").hidden) { signinError(text); return; }
+  window.alert(text);
+}
+
+// ---------- List ----------
+
+function allTrips() {
+  return [...state.files, ...state.trips];
+}
+
+function renderList() {
+  const trips = allTrips();
+  const counts = {};
+  for (const t of trips) counts[t.kind] = (counts[t.kind] || 0) + 1;
+  const kinds = M.KIND_ORDER.filter((k) => counts[k]);
+  if (state.filter !== "all" && !counts[state.filter]) state.filter = "all";
+  const shown = trips.filter((t) => state.filter === "all" || t.kind === state.filter);
+
+  // Totals
+  let dist = 0, time = 0;
+  for (const t of shown) { dist += t.stats.distance || 0; time += M.travelTime(t) ?? t.stats.duration ?? 0; }
+  const label = state.filter === "all" ? "Trips" : M.KINDS[state.filter].plural;
+  const longest = shown.reduce((m, t) => Math.max(m, t.stats.distance || 0), 0);
+  $("tiles").innerHTML = [
+    [String(shown.length), label],
+    [`${M.group(dist / 1000)} km`, "Distance"],
+    [M.duration(time), "Time travelling"],
+    [longest ? `${M.group(longest / 1000)} km` : "—", "Longest trip"],
+  ].map(([v, l]) => `<div class="card tile"><div class="v">${esc(v)}</div><div class="l">${esc(l)}</div></div>`).join("");
+
+  $("chips").innerHTML = kinds.length > 1
+    ? [["all", "All", trips.length], ...kinds.map((k) => [k, `${M.KINDS[k].emoji} ${M.KINDS[k].filter}`, counts[k]])]
+        .map(([k, l, n]) => `<button class="chip${state.filter === k ? " on" : ""}" data-k="${k}">${esc(l)} <span class="n">${n}</span></button>`).join("")
+    : "";
+  for (const b of $("chips").querySelectorAll(".chip")) b.onclick = () => { state.filter = b.dataset.k; renderList(); };
+
+  $("trips").innerHTML = shown.length ? shown.map(tripCard).join("") : `<div class="card empty" style="grid-column:1/-1">
+      <b>No trips yet.</b><br>Trips you record in the AeroGPS app appear here once the app has backed them up
+      (sign in on the Profile tab with this same account).</div>`;
+  $("refresh").hidden = !state.user;
+  show("list");
+}
+
+function tripCard(t) {
+  const k = M.KINDS[t.kind], s = t.stats, fl = M.isFlight(t);
+  const a = M.fromAirport(t), b = M.toAirport(t);
+  let sub = "";
+  if (a || b) sub = `${a ? a.city || a.name : "?"} → ${b ? b.city || b.name : "?"}`;
+  else if (!fl && t.vehicle) sub = t.vehicle;
+  if (t.fileName) sub = sub ? `${sub} · ${t.fileName}` : t.fileName;
+  const facts = [`🕑 ${M.duration(M.travelTime(t) ?? s.duration)}`];
+  if (s.distance > 0) facts.push(`↔ ${M.group(s.distance / 1000)} km`);
+  if (fl) { if (s.maxAltitude != null) facts.push(`↑ ${M.altitudeShort(s.maxAltitude, "airplane")}`); }
+  else if (s.maxSpeed > 0) facts.push(`⏱ ${M.speedShort(s.maxSpeed, t.kind)}`);
+  if (t.tripNotes.length) facts.push(`📝 ${t.tripNotes.length}`);
+  return `<a class="card trip" href="#/trip/${encodeURIComponent(t.key)}" style="--k:${k.color}">
+    <div class="kicon" title="${esc(k.name)}">${k.emoji}</div>
+    <div class="body">
+      <div class="top"><span class="route${fl ? " mono" : ""}">${esc(M.route(t))}</span>
+        ${fl && t.flightNumber ? `<span class="fn">${esc(t.flightNumber.toUpperCase())}</span>` : ""}
+        <span class="date">${t.isRecording ? '<span class="rec">● REC</span> ' : ""}${esc(M.dateText(M.tripDate(t)))}</span></div>
+      ${sub ? `<div class="sub">${esc(sub)}</div>` : ""}
+      <div class="facts">${facts.map((f) => `<span>${esc(f)}</span>`).join("")}</div>
+    </div></a>`;
+}
+
+// ---------- Detail ----------
+
+let map = null, hoverMarker = null, currentTrip = null;
+
+function findTrip(id) {
+  return allTrips().find((t) => t.key === id);
+}
+
+function renderDetail(id) {
+  if (map) { map.remove(); map = null; hoverMarker = null; }
+  const t = findTrip(id);
+  if (!t) {
+    if (state.user && !state.loaded && !state.loadError) return loading("Loading your trips…");
+    if (!state.user && !state.authKnown && state.fb) return loading();
+    return message(`<h1>Trip not found</h1><p>${state.user || state.files.length ? "This trip isn't in your list." : "Sign in to see your trips."}</p>
+      <a class="primary" href="#/" style="text-decoration:none">Back to trips</a>`);
+  }
+  currentTrip = t;
+  const k = M.KINDS[t.kind], fl = M.isFlight(t), s = t.stats;
+  const v = $("view-detail");
+  v.innerHTML = `
+    <a class="back" href="#/">‹ All trips</a>
+    <div class="dhead" style="--k:${k.color}">
+      <div class="kicon">${k.emoji}</div>
+      <div>
+        <h1 class="${fl ? "mono" : ""}">${esc(M.title(t))}</h1>
+        <div class="when">${esc(k.name)} · ${esc(M.dateTimeText(M.tripDate(t)))}
+          ${t.isRecording ? ' · <span class="rec">● Recording</span>' : ""}
+          ${t.fileName ? ` · <span class="badge">${esc(t.fileName)}</span>` : ""}</div>
+      </div>
+      <div class="actions"><button class="primary" id="gpx" ${s.pointCount || t.points ? "" : "disabled"}>⤓ Complete GPX</button></div>
+    </div>
+    <div class="grid">
+      <div>
+        <div class="card mapcard"><div id="map"></div></div>
+        <div class="card chartcard" id="chartcard" hidden>
+          <div class="ch"><h2 id="charttitle"></h2>
+            <div class="seg"><button data-p="altitude">Altitude</button><button data-p="speed">Speed</button></div></div>
+          <div class="chart" id="chart"></div>
+        </div>
+      </div>
+      <div class="side">
+        <section class="card">${routeHTML(t)}</section>
+        <section class="card"><h2>Statistics</h2>${statsHTML(t)}</section>
+        ${notesHTML(t)}
+        ${detailsHTML(t)}
+      </div>
+    </div>`;
+  show("detail");
+  document.title = `${M.title(t)} – AeroGPS`;
+
+  $("gpx").onclick = () => downloadGPX(t);
+  for (const b of v.querySelectorAll(".seg button")) b.onclick = () => { state.profile = b.dataset.p; drawChart(t, currentPoints); };
+  for (const n of v.querySelectorAll(".note.pos")) n.onclick = () => focusNote(n.dataset.id);
+
+  initMap(t);
+  currentPoints = null;
+  const p = t.points ? Promise.resolve(t.points) : state.user ? loadPoints(t) : Promise.resolve([]);
+  if (!s.pointCount && !t.points) return;
+  p.then((pts) => {
+    if (currentTrip !== t) return;
+    currentPoints = pts;
+    drawTrack(t, pts);
+    drawChart(t, pts);
+  }).catch((e) => {
+    console.error(e);
+    if (currentTrip === t) $("map").insertAdjacentHTML("beforeend",
+      `<div style="position:absolute;inset:auto 0 0 0;z-index:500;padding:8px 12px;background:var(--card);color:var(--danger);font-size:13px">Couldn't load the track. Reload the page to try again.</div>`);
+  });
+}
+let currentPoints = null;
+window.addEventListener("resize", () => { if (currentTrip && currentPoints && !$("view-detail").hidden) drawChart(currentTrip, currentPoints); });
+
+function row(label, value) {
+  return `<div class="row"><span>${esc(label)}</span><span>${esc(value)}</span></div>`;
+}
+
+function routeHTML(t) {
+  const s = t.stats;
+  if (M.isFlight(t)) {
+    const ap = (label, code, a, auto, time) => `<div class="ap">
+      <div class="code">${esc(code ? code.toUpperCase() : "???")}</div>
+      <div>${a ? `<div class="nm">${esc(a.name)}</div><div class="ct">${esc([a.city, a.country].filter(Boolean).join(", "))}</div>`
+               : `<div class="ct">${code ? "Unknown code" : `${label}: not known yet`}</div>`}
+        ${time ? `<div class="tm">${esc(time)}</div>` : ""}
+        ${auto ? '<div class="auto">detected from track</div>' : ""}</div></div>`;
+    const a = M.fromAirport(t), b = M.toAirport(t);
+    return `<h2>Route</h2>` +
+      ap("From", t.from, a, t.autoFrom, s.takeoff && `Takeoff ${M.localTime(s.takeoff, a)}`) +
+      ap("To", t.to, b, t.autoTo, s.landing && `Landing ${M.localTime(s.landing, b)}`);
+  }
+  const place = (label, v, time) => `<div class="place"><span class="lb">${label}</span>
+    <span class="pv">${esc(v || "—")}</span>${time ? `<span class="tm">${esc(M.timeText(time))}</span>` : ""}</div>`;
+  return `<h2>Route</h2>` + place("From", t.from, s.firstFix) + place("To", t.to, t.isRecording ? null : s.lastFix) +
+    (t.vehicle ? `<div class="place"><span class="lb">${M.KINDS[t.kind].emoji}</span><span class="pv" style="font-weight:400">${esc(t.vehicle)}</span></div>` : "");
+}
+
+function statsHTML(t) {
+  const s = t.stats, k = t.kind;
+  const gap = s.pointCount > 1 ? M.duration(s.longestGap) : "—";
+  if (M.isFlight(t)) {
+    let air = M.duration(s.airTime);
+    if (s.airTime != null && s.partialAir) air += "  (partial)";
+    const r = M.routeDistance(t);
+    return [
+      row("Flight time", air), row("Recorded", M.duration(s.duration)), row("Distance flown", M.distanceText(s.distance)),
+      r ? row("Route (great circle)", M.distanceText(r)) : "",
+      row("Max ground speed", M.speed(s.maxSpeed)),
+      s.airTime > 60 && s.distance > 0 ? row("Avg ground speed", M.speed(s.distance / s.airTime)) : "",
+      row("Max altitude", M.altitude(s.maxAltitude)), row("Max climb", M.vspeed(s.maxClimb)),
+      row("Max descent", M.vspeed(s.maxDescent)), row("GPS fixes", String(s.pointCount)), row("Longest GPS gap", gap),
+    ].join("");
+  }
+  const m = s.movingTime, d = s.duration;
+  return [
+    row(M.KINDS[k].travel, M.duration(m)), row("Recorded", M.duration(d)),
+    d != null && m != null && d - m >= 60 ? row("Stopped", M.duration(d - m)) : "",
+    row("Distance", M.distanceText(s.distance)), row("Max speed", M.speed(s.maxSpeed, k)),
+    m > 60 && s.distance > 0 ? row("Avg speed (moving)", M.speed(s.distance / m, k)) : "",
+    row("Max altitude", M.altitude(s.maxAltitude, k)), row("Min altitude", M.altitude(s.minAltitude, k)),
+    row("Ascent / descent", s.ascent != null ? `↑ ${M.group(s.ascent)} m   ↓ ${M.group(s.descent || 0)} m` : "—"),
+    row("GPS fixes", String(s.pointCount)), row("Longest GPS gap", gap),
+  ].join("");
+}
+
+function notesHTML(t) {
+  if (!t.tripNotes.length) return "";
+  const c = M.noteCosts(t.tripNotes);
+  const costs = [];
+  if (Object.keys(c.fuel).length) costs.push(row("Fuel", M.sumsText(c.fuel)));
+  for (const u of Object.keys(c.fuelAmount).sort()) costs.push(row(u === "kWh" ? "Energy" : "Fuel amount", `${M.decimal(c.fuelAmount[u])} ${u}`));
+  if (Object.keys(c.food).length) costs.push(row("Food", M.sumsText(c.food)));
+  if (Object.keys(c.fuel).length && Object.keys(c.food).length) costs.push(row("Total", M.sumsText(c.total)));
+  const notes = t.tripNotes.map((n) => {
+    const d = M.noteDetail(n), pos = M.noteHasPosition(n);
+    return `<div class="note${pos ? " pos" : ""}" data-id="${esc(n.id)}" ${pos ? 'title="Show on map"' : ""}>
+      <div class="ne">${M.NOTE_KINDS[n.kind].emoji}</div>
+      <div><div class="nh">${esc(M.noteHeadline(n))}</div>${d ? `<div class="nd">${esc(d)}</div>` : ""}
+      <div class="nt">${esc(M.dateTimeText(n.date))}${pos ? "" : " · no position"}</div></div></div>`;
+  }).join("");
+  return `<section class="card"><h2>Notes</h2>${notes}</section>` +
+    (costs.length ? `<section class="card"><h2>Costs</h2>${costs.join("")}</section>` : "");
+}
+
+function detailsHTML(t) {
+  if (!M.isFlight(t)) return t.notes ? `<section class="card"><h2>Comment</h2><div class="comment">${esc(t.notes)}</div></section>` : "";
+  const dash = (v) => v || "—";
+  return `<section class="card"><h2>Details</h2>
+    ${row("Flight", dash(t.flightNumber))}${row("Airline", dash(t.airline))}${row("Aircraft", dash(t.aircraft))}${row("Seat", dash(t.seat))}
+    ${t.notes ? `<div class="comment">${esc(t.notes)}</div>` : ""}</section>`;
+}
+
+// ---------- Map ----------
+
+const noteMarkers = new Map();
+
+function initMap(t) {
+  noteMarkers.clear();
+  map = L.map("map", { preferCanvas: true, worldCopyJump: true, zoomSnap: 0.25 });
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  }).addTo(map);
+  const bounds = [];
+  const a = M.fromAirport(t), b = M.toAirport(t);
+  if (a && b) {
+    L.polyline(M.greatCircle([a.lat, a.lon], [b.lat, b.lon]), { color: "#56627f", weight: 2, dashArray: "6 6", opacity: 0.8 }).addTo(map);
+  }
+  for (const ap of [a, b]) {
+    if (!ap) continue;
+    L.marker([ap.lat, ap.lon], { icon: L.divIcon({ className: "", html: `<div class="aplabel">${esc(ap.iata)}</div>`, iconSize: [40, 18], iconAnchor: [20, -6] }) })
+      .bindPopup(`<b>${esc(ap.iata)}</b> ${esc(ap.name)}<br>${esc([ap.city, ap.country].filter(Boolean).join(", "))}`).addTo(map);
+    L.circleMarker([ap.lat, ap.lon], { radius: 4, color: "#111d36", weight: 2, fillColor: "#fff", fillOpacity: 1 }).addTo(map);
+    bounds.push([ap.lat, ap.lon]);
+  }
+  for (const n of t.tripNotes) {
+    if (!M.noteHasPosition(n)) continue;
+    const mk = L.marker([n.lat, n.lon], {
+      icon: L.divIcon({ className: "", html: `<div class="pin">${M.NOTE_KINDS[n.kind].emoji}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] }),
+      zIndexOffset: 1000,
+    }).bindPopup(`<b>${esc(M.noteHeadline(n))}</b>${M.noteDetail(n) ? `<br>${esc(M.noteDetail(n))}` : ""}<br><span style="color:#8d97ad">${esc(M.dateTimeText(n.date))}</span>`).addTo(map);
+    noteMarkers.set(n.id, mk);
+    bounds.push([n.lat, n.lon]);
+  }
+  const s = t.stats;
+  if (s.startLat != null) bounds.push([s.startLat, s.startLon]);
+  if (bounds.length > 1) map.fitBounds(bounds, { padding: [30, 30] });
+  else if (bounds.length === 1) map.setView(bounds[0], 11);
+  else map.setView([30, 10], 2);
+}
+
+function drawTrack(t, pts) {
+  if (!map || !pts.length) return;
+  const color = M.KINDS[t.kind].color;
+  // Split where GPS was off for a long time, so the line doesn't pretend to know the way.
+  const segs = [];
+  let seg = [];
+  const step = Math.max(1, Math.floor(pts.length / 20000));
+  for (let i = 0; i < pts.length; i += step) {
+    const p = pts[i];
+    if (p.hAcc < 0 || p.hAcc > 1000) continue;
+    const q = seg[seg.length - 1];
+    if (q && p.t - q.t > 900 && M.distance(q.lat, q.lon, p.lat, p.lon) > 20000) { segs.push(seg); seg = []; }
+    seg.push(p);
+  }
+  if (seg.length) segs.push(seg);
+  const lines = segs.map((sg) => sg.map((p) => [p.lat, p.lon]));
+  // Keep longitudes continuous across the antimeridian.
+  for (const ln of lines) for (let i = 1; i < ln.length; i++) {
+    while (ln[i][1] - ln[i - 1][1] > 180) ln[i][1] -= 360;
+    while (ln[i][1] - ln[i - 1][1] < -180) ln[i][1] += 360;
+  }
+  const casing = L.polyline(lines, { color: "#fff", weight: 6, opacity: 0.7 }).addTo(map);
+  const line = L.polyline(lines, { color, weight: 3.5, opacity: 0.95 }).addTo(map);
+  const first = lines[0][0], last = lines.at(-1).at(-1);
+  L.circleMarker(first, { radius: 6, color: "#fff", weight: 2, fillColor: "#30b955", fillOpacity: 1 }).bindTooltip("Start").addTo(map);
+  if (!t.isRecording) L.circleMarker(last, { radius: 6, color: "#fff", weight: 2, fillColor: "#e5372b", fillOpacity: 1 }).bindTooltip("End").addTo(map);
+  else L.circleMarker(last, { radius: 7, color: "#fff", weight: 2, fillColor: "#e5372b", fillOpacity: 1 }).bindTooltip("Latest position").addTo(map);
+  const b = line.getBounds();
+  for (const mk of noteMarkers.values()) b.extend(mk.getLatLng());
+  map.fitBounds(b, { padding: [30, 30] });
+  for (const mk of noteMarkers.values()) mk.setZIndexOffset(1000);
+  casing.bringToBack();
+}
+
+function focusNote(id) {
+  const mk = noteMarkers.get(id);
+  if (!mk || !map) return;
+  map.setView(mk.getLatLng(), Math.max(map.getZoom(), 13));
+  mk.openPopup();
+  $("map").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function showHover(p) {
+  if (!map) return;
+  if (!p) { if (hoverMarker) { hoverMarker.remove(); hoverMarker = null; } return; }
+  if (!hoverMarker) hoverMarker = L.circleMarker([p.lat, p.lon], { radius: 7, color: "#fff", weight: 2.5, fillColor: "#111d36", fillOpacity: 1 }).addTo(map);
+  else hoverMarker.setLatLng([p.lat, p.lon]);
+}
+
+// ---------- Chart (altitude / speed over time, one series) ----------
+
+function drawChart(t, pts) {
+  const card = $("chartcard");
+  if (!card || !pts || pts.length < 3) { if (card) card.hidden = true; return; }
+  card.hidden = false;
+  for (const b of card.querySelectorAll(".seg button")) b.classList.toggle("on", b.dataset.p === state.profile);
+  const fl = M.isFlight(t), alt = state.profile === "altitude";
+  const unit = alt ? (fl ? "ft" : "m") : (fl ? "kt" : "km/h");
+  const conv = alt ? (fl ? 3.28084 : 1) : (fl ? 1.943844 : 3.6);
+  $("charttitle").textContent = `${alt ? "Altitude" : "Speed"} (${unit})`;
+
+  const valid = pts.filter((p) => (alt ? p.vAcc >= 0 : p.spd >= 0));
+  const el = $("chart");
+  if (valid.length < 3) { el.innerHTML = `<div class="small" style="padding:70px 0;text-align:center">No ${alt ? "altitude" : "speed"} data.</div>`; return; }
+
+  // Downsample to about one point per pixel column, keeping the extreme value of each bucket.
+  const W = Math.max(280, el.clientWidth), H = el.clientHeight || 190;
+  const pad = { l: 52, r: 10, t: 10, b: 24 };
+  const n = Math.min(valid.length, Math.floor((W - pad.l - pad.r) * 1.5));
+  const data = [];
+  const per = valid.length / n;
+  for (let i = 0; i < n; i++) {
+    const a = Math.floor(i * per), b = Math.max(a + 1, Math.floor((i + 1) * per));
+    let best = valid[a];
+    for (let j = a; j < b; j++) {
+      const v = alt ? valid[j].alt : valid[j].spd;
+      if (Math.abs(v) > Math.abs(alt ? best.alt : best.spd)) best = valid[j];
+    }
+    data.push({ p: best, v: (alt ? best.alt : best.spd) * conv });
+  }
+  const t0 = valid[0].t, t1 = valid.at(-1).t;
+  let lo = Math.min(...data.map((d) => d.v)), hi = Math.max(...data.map((d) => d.v));
+  if (!alt || lo > 0) lo = Math.min(0, lo);
+  const ticks = niceTicks(lo, hi, 4);
+  lo = ticks[0]; hi = ticks.at(-1);
+  const x = (tt) => pad.l + ((tt - t0) / Math.max(1, t1 - t0)) * (W - pad.l - pad.r);
+  const y = (v) => pad.t + (1 - (v - lo) / Math.max(1e-9, hi - lo)) * (H - pad.t - pad.b);
+
+  // Path with breaks at gaps longer than 5 minutes.
+  let d = "", area = "", segStart = null, prev = null;
+  const close = () => { if (segStart != null) area += `L${x(prev.p.t).toFixed(1)},${y(lo)}L${segStart},${y(lo)}Z`; };
+  for (const pt of data) {
+    const X = x(pt.p.t).toFixed(1), Y = y(pt.v).toFixed(1);
+    if (!prev || pt.p.t - prev.p.t > 300) { close(); d += `M${X},${Y}`; area += `M${X},${y(lo)}L${X},${Y}`; segStart = X; }
+    else { d += `L${X},${Y}`; area += `L${X},${Y}`; }
+    prev = pt;
+  }
+  close();
+
+  const color = M.KINDS[t.kind].color;
+  const timeTicks = niceTimeTicks(t0, t1, Math.max(3, Math.floor((W - pad.l) / 110)));
+  const fmtT = (tt) => new Date(tt * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc($("charttitle").textContent)} over time">
+    <g class="axis">
+      ${ticks.map((v) => `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" stroke-width="1"/>
+        <text x="${pad.l - 8}" y="${y(v) + 4}" text-anchor="end">${esc(M.group(v))}</text>`).join("")}
+      ${timeTicks.map((tt) => `<text x="${x(tt)}" y="${H - 6}" text-anchor="middle">${esc(fmtT(tt))}</text>`).join("")}
+    </g>
+    <path d="${area}" fill="${color}" opacity="0.12"/>
+    <path d="${d}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <g id="xh" visibility="hidden"><line y1="${pad.t}" y2="${H - pad.b}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3"/>
+      <circle r="4.5" fill="${color}" stroke="var(--card)" stroke-width="2"/></g>
+    <rect x="${pad.l}" y="0" width="${W - pad.l - pad.r}" height="${H}" fill="transparent" id="hit"/>
+  </svg><div class="tip" hidden></div>`;
+
+  const svg = el.querySelector("svg"), xh = el.querySelector("#xh"), tip = el.querySelector(".tip");
+  const move = (ev) => {
+    const r = svg.getBoundingClientRect();
+    const px = ((ev.clientX - r.left) / r.width) * W;
+    const tt = t0 + ((px - pad.l) / (W - pad.l - pad.r)) * (t1 - t0);
+    let i = 0, j = data.length - 1;
+    while (i < j) { const m = (i + j) >> 1; if (data[m].p.t < tt) i = m + 1; else j = m; }
+    if (i > 0 && Math.abs(data[i - 1].p.t - tt) < Math.abs(data[i].p.t - tt)) i--;
+    const pt = data[i], X = x(pt.p.t), Y = y(pt.v);
+    xh.setAttribute("visibility", "visible");
+    xh.querySelector("line").setAttribute("x1", X); xh.querySelector("line").setAttribute("x2", X);
+    xh.querySelector("circle").setAttribute("cx", X); xh.querySelector("circle").setAttribute("cy", Y);
+    tip.hidden = false;
+    tip.innerHTML = `<b>${esc(M.group(pt.v))} ${unit}</b> · ${esc(fmtT(pt.p.t))}`;
+    const sx = (X / W) * r.width, tw = tip.offsetWidth;
+    tip.style.left = `${Math.min(r.width - tw, Math.max(0, sx - tw / 2))}px`;
+    tip.style.top = `${Math.max(0, (Y / H) * r.height - 40)}px`;
+    showHover(pt.p);
+  };
+  const leave = () => { xh.setAttribute("visibility", "hidden"); tip.hidden = true; showHover(null); };
+  svg.addEventListener("pointermove", move);
+  svg.addEventListener("pointerdown", move);
+  svg.addEventListener("pointerleave", leave);
+}
+
+function niceTicks(lo, hi, count) {
+  if (hi - lo < 1e-9) hi = lo + 1;
+  const raw = (hi - lo) / count, mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw);
+  const out = [];
+  for (let v = Math.floor(lo / step) * step; v < hi + step * 0.999; v += step) out.push(+v.toFixed(6));
+  return out;
+}
+function niceTimeTicks(t0, t1, count) {
+  const steps = [60, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400];
+  const step = steps.find((s) => (t1 - t0) / s <= count) || 86400;
+  const out = [];
+  for (let v = Math.ceil(t0 / step) * step; v <= t1; v += step) out.push(v);
+  return out;
+}
+
+// ---------- Download ----------
+
+async function downloadGPX(t) {
+  const btn = $("gpx");
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = "Preparing…";
+  try {
+    const pts = t.points || (await loadPoints(t));
+    const blob = new Blob([M.makeCompleteGPX(t, pts)], { type: "application/gpx+xml" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${M.fileName(t)}_complete.gpx`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  } catch (e) {
+    console.error(e);
+    window.alert("Couldn't prepare the file. Check your connection and try again.");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+// ---------- Start ----------
+
+$("apple").onclick = () => signIn("apple");
+$("google").onclick = () => signIn("google");
+$("signout").onclick = () => { state.fb && state.fb.mod.signOut(state.fb.auth); location.hash = "#/"; };
+$("refresh").onclick = () => { state.points.clear(); loadTrips(); };
+
+fetch("data/airports.json").then((r) => r.json()).then((a) => { M.setAirports(a); render(); }).catch(() => {});
+render();
+initFirebase();

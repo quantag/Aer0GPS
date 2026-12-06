@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AeroGPS Privacy Policy</title>
+<meta name="description" content="Privacy policy for the AeroGPS iPhone app and aerogps.site: what stays on your phone, and what is stored if you choose to sign in.">
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="canonical" href="https://aerogps.site/privacy.html">
+<style>
+  :root {
+    --bg: #f5f7fb; --card: #ffffff; --text: #14213d; --muted: #5b6785;
+    --accent: #1f5fbf; --line: #dde3ee; --ok: #e7f3ec; --okText: #1c5b34;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0b1426; --card: #121f38; --text: #e8eefb; --muted: #9fb0d0;
+      --accent: #6fa8ff; --line: #22355a; --ok: #12301f; --okText: #9fe0b5;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0b1426; --card: #121f38; --text: #e8eefb; --muted: #9fb0d0;
+    --accent: #6fa8ff; --line: #22355a; --ok: #12301f; --okText: #9fe0b5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 32px 16px 56px; }
+  header { display: flex; align-items: center; gap: 16px; margin-bottom: 8px; }
+  .icon {
+    width: 56px; height: 56px; border-radius: 13px; flex: none;
+    background: linear-gradient(#0a183a, #144696); display: grid; place-items: center;
+  }
+  h1 { font-size: 28px; line-height: 1.2; margin: 0; }
+  .meta { color: var(--muted); margin: 2px 0 0; font-size: 15px; }
+  .summary {
+    background: var(--ok); color: var(--okText); border-radius: 14px; padding: 16px 20px;
+    margin: 24px 0 18px; font-size: 17px;
+  }
+  .summary strong { display: block; font-size: 18px; margin-bottom: 2px; }
+  section {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 20px 22px; margin-bottom: 16px;
+  }
+  h2 { font-size: 18px; margin: 0 0 8px; }
+  p, ul { margin: 6px 0; }
+  ul { padding-left: 20px; }
+  li { margin: 4px 0; }
+  a { color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 15px; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 8px; border-top: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; text-transform: uppercase; letter-spacing: .4px; border-top: 0; }
+  footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 28px; }
+  @media (max-width: 520px) {
+    table, thead, tbody, tr, th, td { display: block; }
+    thead { display: none; }
+    tr { border-top: 1px solid var(--line); padding: 8px 0; }
+    td { border: 0; padding: 2px 0; }
+    td:first-child { font-weight: 600; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="icon" aria-hidden="true">
+      <svg width="38" height="38" viewBox="0 0 100 100">
+        <circle cx="50" cy="50" r="40" fill="none" stroke="#96b9eb" stroke-width="3"/>
+        <polygon points="62,14 44,50 56,52" fill="#ff453a"/>
+        <polygon points="38,86 56,52 44,50" fill="#f0f6ff"/>
+        <circle cx="50" cy="51" r="4" fill="#f0f6ff"/>
+      </svg>
+    </div>
+    <div>
+      <h1>AeroGPS Privacy Policy</h1>
+      <p class="meta">Effective date: 6 December 2026</p>
+    </div>
+  </header>
+
+  <div class="summary">
+    <strong>In short: without an account, nothing leaves your iPhone.</strong>
+    Signing in is optional. If you sign in, your trips are stored privately for you in Google Firebase so you can restore them and see them on the web. There is no advertising, no analytics and no tracking, and we never sell data. You can delete your account and its data at any time.
+  </div>
+
+  <section>
+    <h2>Who we are</h2>
+    <p>This policy covers the AeroGPS app for iPhone and iPad ("the app") and the website aerogps.site ("the website"). "We" means the developer of AeroGPS, who is responsible for your data. For any privacy question, contact <a href="mailto:sergii.salata@quantag-it.com">sergii.salata@quantag-it.com</a>.</p>
+  </section>
+
+  <section>
+    <h2>What the app uses on your device</h2>
+    <p>To work, the app reads the following from your device:</p>
+    <table>
+      <thead><tr><th>What</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td>Precise location (GPS)</td><td>To show your position, speed, altitude and course, draw your track on the built-in map, record trips and write each fix to the on-screen log.</td></tr>
+        <tr><td>Location in the background</td><td>So recording continues while the screen is locked or another app is open. iOS shows a location indicator in the status bar whenever this happens.</td></tr>
+        <tr><td>Compass (magnetometer)</td><td>To show heading and the direction arrow on the map.</td></tr>
+        <tr><td>Accelerometer</td><td>To show acceleration (G-force).</td></tr>
+        <tr><td>Battery level, Low Power Mode and device temperature state</td><td>Written to the app's event log only, to help explain gaps in GPS reception.</td></tr>
+      </tbody>
+    </table>
+    <p>Location access is requested only after you open the app, and you can change or withdraw it at any time in <em>Settings → Privacy &amp; Security → Location Services → AeroGPS</em>. The app does not work without location access.</p>
+  </section>
+
+  <section>
+    <h2>Using AeroGPS without an account</h2>
+    <p>This is the default. Your trips (track, details you enter, notes and statistics) and the app's event log are saved only in the app's storage on your iPhone, and are included in your own iPhone backups. They stay there until you delete them or delete the app. The app makes no network connections and nothing is sent to us or to anyone else.</p>
+  </section>
+
+  <section>
+    <h2>If you choose to sign in</h2>
+    <p>On the Profile tab you can sign in with Apple or with Google. Signing in backs up your trips so you can restore them on another iPhone and see them on the website. We then store:</p>
+    <table>
+      <thead><tr><th>What</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td>Account: a user ID, how you signed in (Apple or Google), and the name, email address and profile picture link that Apple or Google share with us. With Apple you can hide your email address and share only a relay address.</td><td>To create your account, recognise you when you sign in, and show who is signed in.</td></tr>
+        <tr><td>Your trips: GPS track points (time, position, altitude, speed, course and their accuracy), the details you enter (trip type, route or airports, flight number, airline, aircraft, seat, vehicle, comment), statistics, and your notes (text, time, position, prices, fuel and food entries).</td><td>To back up your trips, restore them on your devices and show them to you on the website.</td></tr>
+      </tbody>
+    </table>
+    <p>The data is stored with <strong>Google Firebase</strong> (Firebase Authentication and Cloud Firestore), which Google operates for us under its data processing terms, on servers in the <strong>United States</strong>. For transfers from the EU, Google relies on the EU–US Data Privacy Framework and standard contractual clauses. To provide sign-in and protect against abuse, Google also processes technical data such as your IP address.</p>
+    <p>Our database rules allow each account to read and change only its own data. As the operator we could technically access the database, but we look at your data only if you ask us to help with a problem or if the law requires it.</p>
+    <p>We use this data only to provide the backup and website features you asked for (GDPR Art. 6(1)(b): performance of a contract). We do not use it for advertising or profiling and we never sell or share it.</p>
+  </section>
+
+  <section>
+    <h2>The website</h2>
+    <p>The pages of aerogps.site do not use cookies, analytics or advertising. On the <a href="trips.html">My trips</a> page:</p>
+    <ul>
+      <li>signing in uses Firebase Authentication, which keeps your sign-in session in your browser's storage until you sign out;</li>
+      <li>the Firebase code is loaded from Google (gstatic.com);</li>
+      <li>trip maps are loaded from OpenStreetMap's map servers, which receive your IP address and the map area being shown;</li>
+      <li>a GPX file you open there without signing in is read in your browser only; it is not uploaded or stored.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>How long data is kept</h2>
+    <ul>
+      <li>On your iPhone: until you delete a trip, or delete the app.</li>
+      <li>In the cloud: until you delete the trip, or your account. Deleting a trip in the app removes it from the cloud; only a small marker without content remains so your other devices delete it too.</li>
+      <li>Signing out keeps your cloud data; signing in again restores it.</li>
+      <li><strong>Delete account</strong> on the Profile tab deletes your account and all data stored with it in the cloud, and revokes AeroGPS's access to your Apple or Google account. Trips on your iPhone are kept.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Sharing and export</h2>
+    <p>You can export trips and logs with the Share button. They are passed to the app or service you pick in the iOS share sheet (for example Mail, Messages or Files), and from then on that app's or service's privacy policy applies. The app never shares anything on its own.</p>
+  </section>
+
+  <section>
+    <h2>Apple</h2>
+    <p>Apple may collect information about app downloads, purchases and, if you have agreed to share them with developers, crash reports, as described in Apple's own privacy policy. We see only the aggregated, anonymous statistics Apple provides to all developers.</p>
+  </section>
+
+  <section>
+    <h2>Children</h2>
+    <p>AeroGPS is not directed at children, and we do not knowingly store data of children under 13 (or under 16 in the European Union). If you believe a child has created an account, contact us and we will delete it.</p>
+  </section>
+
+  <section>
+    <h2>Your rights</h2>
+    <p>You can see all your data in the app and on the website, correct it by editing your trips, download it as Complete GPX files, and delete it, a trip at a time or entirely with <em>Delete account</em>. Under the GDPR and similar laws you also have the right to access, rectification, erasure, restriction, data portability and objection, and to complain to a data-protection supervisory authority. Email us for any request and we will reply.</p>
+  </section>
+
+  <section>
+    <h2>Changes to this policy</h2>
+    <p>If a future version of the app or website changes how data is handled, we will update this page and the effective date above before that version is released.</p>
+  </section>
+
+  <section>
+    <h2>Contact</h2>
+    <p>Email: <a href="mailto:sergii.salata@quantag-it.com?subject=AeroGPS%20privacy">sergii.salata@quantag-it.com</a></p>
+    <p><a href="support.html">AeroGPS Support</a> · <a href="index.html">AeroGPS home</a></p>
+  </section>
+
+  <footer>AeroGPS · Privacy Policy · 6 December 2026</footer>
+</div>
+</body>
+</html>

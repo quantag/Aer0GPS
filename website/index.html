@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AeroGPS</title>
+<meta name="description" content="AeroGPS shows everything your iPhone's GPS reports: position, speed, altitude, compass and accelerometer, with an offline map and a live log. Record every flight, drive and walk as a trip. Works in Airplane Mode.">
+<link rel="canonical" href="https://aerogps.site/">
+<meta property="og:title" content="AeroGPS – raw GPS for the window seat">
+<meta property="og:description" content="Live position, ground speed, altitude, compass and G-force, an offline world map and a full log of every fix. Works in Airplane Mode.">
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+  :root {
+    --bg: #f4f7fc; --bg2: #e9eff9; --card: #ffffff; --text: #111d36; --muted: #56627f;
+    --accent: #1f5fbf; --accent2: #ff453a; --line: #dbe3f0;
+    --hero1: #0a183a; --hero2: #144696;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #08111f; --bg2: #0c1830; --card: #111e37; --text: #e9effb; --muted: #9caecf;
+      --accent: #6fa8ff; --line: #20345a;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #08111f; --bg2: #0c1830; --card: #111e37; --text: #e9effb; --muted: #9caecf;
+    --accent: #6fa8ff; --line: #20345a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    overflow-x: hidden;
+  }
+  a { color: var(--accent); }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 16px; }
+
+  /* Hero */
+  .hero {
+    background: radial-gradient(1200px 500px at 70% 30%, #1d5bb5 0%, transparent 60%),
+                linear-gradient(var(--hero1), var(--hero2));
+    color: #f0f6ff; padding: 56px 0 64px;
+  }
+  .hero .wrap { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 40px; align-items: center; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 26px; }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .login {
+    color: #fff; text-decoration: none; font-weight: 600; font-size: 15px; padding: 9px 16px;
+    border-radius: 10px; border: 1px solid rgba(255,255,255,.35); white-space: nowrap;
+  }
+  .login:hover { background: rgba(255,255,255,.1); }
+  .brand img { width: 56px; height: 56px; border-radius: 13px; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+  .brand span { font-weight: 700; font-size: 22px; letter-spacing: .2px; }
+  .hero h1 { font-size: clamp(34px, 6vw, 54px); line-height: 1.08; margin: 0 0 16px; letter-spacing: -.5px; }
+  .hero p.lead { font-size: 19px; color: #c7d8f5; margin: 0 0 28px; max-width: 34em; }
+  .cta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 10px; padding: 13px 22px; border-radius: 12px;
+    font-weight: 600; text-decoration: none; font-size: 16px;
+  }
+  .btn.primary { background: #fff; color: #0d2350; }
+  .btn.ghost { color: #fff; border: 1px solid rgba(255,255,255,.35); }
+  .note { font-size: 14px; color: #a9c0e8; margin-top: 14px; }
+
+  /* Phone mockup */
+  .phone {
+    justify-self: center; width: 280px; max-width: 100%; aspect-ratio: 9 / 19; border-radius: 42px;
+    background: #050b18; padding: 12px; box-shadow: 0 30px 60px rgba(0,0,0,.45), inset 0 0 0 2px #2a3b5c;
+  }
+  .screen {
+    height: 100%; border-radius: 32px; overflow: hidden; background: #0f1d36;
+    display: flex; flex-direction: column; font: 10.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: #e8eefb;
+  }
+  .panel { margin: 30px 10px 8px; background: rgba(0,0,0,.45); border-radius: 10px; padding: 8px 10px; }
+  .panel .dim { color: #8fa3c8; }
+  .map { position: relative; flex: 1; background: #17335c; overflow: hidden; }
+  .map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .tabbar { display: flex; justify-content: space-around; padding: 8px 0 14px; background: #0b1528; color: #8fa3c8; font-family: -apple-system, sans-serif; font-size: 10px; }
+  .tabbar b { color: #6fa8ff; font-weight: 600; }
+
+  /* Sections */
+  section { padding: 64px 0; }
+  section.alt { background: var(--bg2); }
+  h2 { font-size: clamp(26px, 4vw, 34px); line-height: 1.2; margin: 0 0 12px; letter-spacing: -.3px; }
+  .sub { color: var(--muted); max-width: 40em; margin: 0 0 32px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 22px; }
+  .card h3 { margin: 10px 0 6px; font-size: 18px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15.5px; }
+  .ico { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: rgba(31,95,191,.12); color: var(--accent); }
+  .ico svg { width: 22px; height: 22px; }
+
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 36px; align-items: center; }
+  .log {
+    background: #0b1528; color: #dfe8f8; border-radius: 14px; padding: 16px; overflow-x: auto;
+    font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px solid #1d2f52; white-space: pre;
+  }
+  .log .g { color: #7fb0ff; } .log .h { color: #6fd38f; } .log .a { color: #ffb35c; } .log .t { color: #6f82a8; }
+  .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-top: 18px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+  .stat b { display: block; font-size: 24px; letter-spacing: -.3px; }
+  .stat span { color: var(--muted); font-size: 14px; }
+  ul.check { list-style: none; padding: 0; margin: 0; }
+  ul.check li { padding-left: 30px; position: relative; margin: 10px 0; }
+  ul.check li::before {
+    content: ""; position: absolute; left: 0; top: 5px; width: 18px; height: 18px; border-radius: 50%;
+    background: var(--accent);
+    -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'><circle cx='10' cy='10' r='10'/></svg>");
+  }
+  ul.check li::after {
+    content: ""; position: absolute; left: 6px; top: 8px; width: 5px; height: 9px;
+    border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg);
+  }
+
+  .closing { text-align: center; }
+  .closing .btn.primary { background: var(--accent); color: #fff; }
+  footer { border-top: 1px solid var(--line); padding: 26px 0 40px; color: var(--muted); font-size: 14px; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 22px; justify-content: space-between; }
+  footer a { color: var(--muted); }
+
+  @media (max-width: 820px) {
+    .hero .wrap, .split { grid-template-columns: 1fr; }
+    .grid { grid-template-columns: 1fr; }
+    .hero { padding: 36px 0 48px; }
+    section { padding: 48px 0; }
+  }
+  @media (min-width: 821px) and (max-width: 1000px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <div>
+      <div class="topbar">
+        <div class="brand">
+          <img src="icon.png" alt="AeroGPS app icon">
+          <span>AeroGPS</span>
+        </div>
+        <a class="login" href="trips.html">Log in</a>
+      </div>
+      <h1>See exactly what your iPhone's GPS sees.</h1>
+      <p class="lead">Ground speed, altitude, track, compass and G-force, live. An offline world map with your flight path. Every flight, drive and walk saved as a trip, with statistics and notes. Built for the window seat; works in Airplane Mode.</p>
+      <div class="cta">
+        <a class="btn primary" href="#">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M5 21h14" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Download on the App Store
+        </a>
+        <a class="btn ghost" href="#features">See features</a>
+      </div>
+      <p class="note">For iPhone · Account optional · No ads · No tracking</p>
+    </div>
+
+    <div class="phone" aria-label="AeroGPS map screen">
+      <div class="screen">
+        <div class="panel">
+          59°01.418'N  5°34.766'E<br>
+          GS 351 kt (649 km/h)<br>
+          TRK 172°   ALT 30,627 ft<br>
+          <span class="dim">±3 m   fix 0 s ago</span>
+        </div>
+        <div class="map">
+          <svg viewBox="0 0 260 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+            <g stroke="rgba(255,255,255,.12)" stroke-width="1">
+              <line x1="0" y1="70" x2="260" y2="70"/><line x1="0" y1="170" x2="260" y2="170"/><line x1="0" y1="270" x2="260" y2="270"/>
+              <line x1="70" y1="0" x2="70" y2="300"/><line x1="180" y1="0" x2="180" y2="300"/>
+            </g>
+            <path fill="#33503d" d="M120 0 L260 0 L260 300 L230 300 C215 270 205 250 196 232 C188 214 170 205 158 190 C150 178 136 172 128 158 C118 140 104 136 98 120 C92 104 100 92 96 78 C92 62 78 56 82 40 C86 26 104 20 110 8 Z"/>
+            <path fill="#33503d" d="M150 300 C152 282 166 270 176 276 C184 282 180 296 182 300 Z"/>
+            <path d="M118 20 C124 70 132 120 140 168" fill="none" stroke="#ffcc33" stroke-width="3" stroke-linecap="round"/>
+            <circle cx="141" cy="172" r="16" fill="rgba(64,153,255,.15)" stroke="rgba(64,153,255,.5)"/>
+            <polygon points="143,146 136,160 148,160" fill="#4099ff"/>
+            <circle cx="141" cy="172" r="7" fill="#fff"/><circle cx="141" cy="172" r="5" fill="#4099ff"/>
+            <circle cx="104" cy="226" r="2" fill="#fff"/><text x="109" y="229" fill="#e8eefb" font-size="9" font-family="-apple-system,sans-serif">Kristiansand</text>
+            <circle cx="96" cy="60" r="2" fill="#fff"/><text x="101" y="63" fill="#e8eefb" font-size="9" font-family="-apple-system,sans-serif">Stavanger</text>
+          </svg>
+        </div>
+        <div class="tabbar"><span>Data</span><b>Map</b><span>Trips</span><span>Profile</span></div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section id="features">
+    <div class="wrap">
+      <h2>Everything the GPS reports. Nothing hidden.</h2>
+      <p class="sub">Map apps smooth things over. AeroGPS shows the real numbers, with their accuracy, as they arrive.</p>
+      <div class="grid">
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></div>
+          <h3>Live position</h3>
+          <p>Latitude, longitude, altitude above sea level and ellipsoid, with horizontal and vertical accuracy for every fix.</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 16a8 8 0 1 1 16 0"/><path d="M12 16l4-5"/></svg></div>
+          <h3>Speed &amp; track</h3>
+          <p>Ground speed in knots, km/h and m/s, course over ground, and how far you've flown on the map.</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M14.5 9.5L10 11l-1.5 3.5L13 13z"/></svg></div>
+          <h3>Compass</h3>
+          <p>Magnetic and true heading with accuracy, plus the raw magnetic field in microtesla.</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12h3l3-7 4 14 3-7h5"/></svg></div>
+          <h3>G-force</h3>
+          <p>Accelerometer X, Y, Z and total load in g. Watch turbulence, take-off and landing as they happen.</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg></div>
+          <h3>Offline world map</h3>
+          <p>Coastlines, borders and 1,250 cities built into the app. Your position, accuracy circle and flight path, no download needed.</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5h14M5 10h14M5 15h9M5 20h6"/></svg></div>
+          <h3>Full log</h3>
+          <p>Every fix and compass update, timestamped to the millisecond, with NMEA sentences. Share it as text.</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 14.5l7-2.5 4-8 2 .5-2 7 5.5-2 1.5 1-6 4.5-6 3z"/><path d="M3 20h18"/></svg></div>
+          <h3>Trips &amp; logbook</h3>
+          <p>Record flights, drives, train and bike rides, walks and ferries. Departure and arrival airports are detected from takeoff and landing; flight time, distance, top speed and altitude are worked out for you.</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h10l4 4v14H5z"/><path d="M14 3v5h5M8 13h8M8 17h5"/></svg></div>
+          <h3>Notes on the way</h3>
+          <p>Add a note, a fuel stop or a meal while you travel. Each note keeps its time and GPS position and appears on the trip's map; fuel and food costs are added up.</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18 8.5a4.5 4.5 0 0 1-.5 9.5z"/><path d="M12 11v6m-2.5-3.5L12 11l2.5 2.5"/></svg></div>
+          <h3>Backup &amp; web</h3>
+          <p>Optional sign-in with Apple or Google backs your trips up and shows them on <a href="trips.html">aerogps.site</a>. Export any trip as one complete GPX file: track, details and notes.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="alt" id="flight">
+    <div class="wrap split">
+      <div>
+        <h2>Made for the window seat.</h2>
+        <p class="sub">GPS keeps working in Airplane Mode, so your phone becomes a flight instrument. Hold it at the window and watch the numbers.</p>
+        <ul class="check">
+          <li>Works with no internet connection at all</li>
+          <li>Keeps recording with the screen locked</li>
+          <li>Handles real cruise speeds and altitudes</li>
+          <li>Explains gaps: weak signal, screen lock, low power</li>
+        </ul>
+        <div class="stats">
+          <div class="stat"><b>229 m/s</b><span>ground speed at cruise</span></div>
+          <div class="stat"><b>10,614 m</b><span>GPS altitude</span></div>
+          <div class="stat"><b>±2 m</b><span>position accuracy through the window</span></div>
+          <div class="stat"><b>1 Hz</b><span>a fix every second</span></div>
+        </div>
+      </div>
+      <div class="log" role="img" aria-label="Sample AeroGPS log from a real flight"><span class="t">18:51:30.038</span> <span class="g">LOC</span>  #1394 lat=59.0236388 lon=5.5794320
+             hAcc=3.3m alt=9334.7m vAcc=5.1m
+             spd=180.40m/s crs=171.6° crsAcc=1.0
+<span class="t">18:51:30.038</span> <span class="g">$GPGGA</span>,165130.00,5901.4183,N,
+             00534.7659,E,1,,,9334.7,M,43.6,M,,*75
+<span class="t">18:51:30.038</span> <span class="g">$GPRMC</span>,165130.00,A,5901.4183,N,
+             00534.7659,E,350.66,171.6,221026,,,A*60
+<span class="t">18:51:32.109</span> <span class="h">HDG</span>  mag=172.7° true=175.5° acc=10.0°
+             field(uT) x=-12.7 y=-38.7 z=-34.0
+<span class="t">19:31:54.690</span> <span class="g">LOC</span>  #2532 lat=54.6264416 lon=6.7625264
+             hAcc=2.0m alt=10519.1m spd=221.00m/s
+<span class="t">19:40:22.569</span> <span class="a">APP</span>  screen unlocked</div>
+    </div>
+  </section>
+
+  <section id="privacy">
+    <div class="wrap split">
+      <div>
+        <h2>Your trips, your choice.</h2>
+        <p class="sub" style="margin-bottom:0">Without an account, everything stays on your phone and AeroGPS needs no internet at all. Sign in only if you want a backup and access on the web. No analytics, no ads, no tracking, and you can delete your account and its data at any time.</p>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0">Data you control</h3>
+        <p>Signed-out use sends nothing anywhere. With an account, your trips are stored privately for you only. See the <a href="privacy.html">privacy policy</a>.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="alt closing">
+    <div class="wrap">
+      <h2>Turn your next trip into a travel log.</h2>
+      <p class="sub" style="margin: 0 auto 26px">Download AeroGPS before you board, get a fix on the ground, and watch the numbers climb.</p>
+      <a class="btn primary" href="#">Download on the App Store</a>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 AeroGPS · Map data: <a href="https://www.naturalearthdata.com">Natural Earth</a></span>
+    <span><a href="trips.html">My trips</a> · <a href="support.html">Support</a> · <a href="privacy.html">Privacy</a> · <a href="mailto:sergii.salata@quantag-it.com">Contact</a></span>
+  </div>
+</footer>
+
+</body>
+</html>

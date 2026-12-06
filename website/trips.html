@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My trips – AeroGPS</title>
+<meta name="description" content="Sign in to see the flights, drives and walks you recorded with AeroGPS: maps, statistics, notes and Complete GPX downloads.">
+<link rel="canonical" href="https://aerogps.site/trips">
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<style>
+  :root {
+    --bg: #f4f7fc; --card: #ffffff; --text: #111d36; --muted: #56627f; --faint: #8d97ad;
+    --accent: #1f5fbf; --onaccent: #fff; --line: #dbe3f0; --chip: #e9eff9; --danger: #c62828;
+    --hero1: #0a183a; --hero2: #144696;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #08111f; --card: #111e37; --text: #e9effb; --muted: #9caecf; --faint: #6c7d9e;
+      --accent: #6fa8ff; --onaccent: #08111f; --line: #20345a; --chip: #18294a; --danger: #ff6b6b;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg); color: var(--text); min-height: 100vh;
+    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  a { color: var(--accent); }
+  button { font: inherit; color: inherit; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 16px; }
+  [hidden] { display: none !important; }
+
+  /* Top bar */
+  header.bar { background: linear-gradient(100deg, var(--hero1), var(--hero2)); color: #f0f6ff; }
+  header.bar .wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 64px; }
+  .brand { display: flex; align-items: center; gap: 11px; color: #fff; text-decoration: none; font-weight: 700; font-size: 19px; }
+  .brand img { width: 36px; height: 36px; border-radius: 9px; }
+  .user { display: flex; align-items: center; gap: 10px; font-size: 14px; min-width: 0; }
+  .user img { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; background: rgba(255,255,255,.2); }
+  .user .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 34vw; color: #d7e4fb; }
+  .ghost {
+    background: none; border: 1px solid rgba(255,255,255,.35); color: #fff; padding: 6px 12px; border-radius: 9px;
+    cursor: pointer; font-size: 14px; white-space: nowrap;
+  }
+  .ghost:hover { background: rgba(255,255,255,.1); }
+
+  main { padding: 24px 0 64px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; }
+
+  /* Sign in */
+  .signin { max-width: 440px; margin: 40px auto; padding: 32px 28px; text-align: center; }
+  .signin img.logo { width: 72px; height: 72px; border-radius: 16px; box-shadow: 0 6px 20px rgba(10,24,58,.25); }
+  .signin h1 { font-size: 26px; margin: 16px 0 6px; }
+  .signin p { color: var(--muted); margin: 0 0 22px; }
+  .sbtn {
+    display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 48px;
+    border-radius: 11px; font-weight: 600; font-size: 16px; cursor: pointer; margin-top: 12px; border: 1px solid transparent;
+  }
+  .sbtn:disabled { opacity: .5; cursor: default; }
+  .sbtn.apple { background: #000; color: #fff; }
+  .sbtn.google { background: #fff; color: #1f1f1f; border-color: #c9cfd9; }
+  .sbtn.file { background: var(--chip); color: var(--text); border-color: var(--line); font-weight: 500; }
+  .sbtn svg { width: 20px; height: 20px; flex: none; }
+  .or { display: flex; align-items: center; gap: 12px; color: var(--faint); font-size: 13px; margin: 22px 0 4px; }
+  .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+  .small { font-size: 13px; color: var(--muted); }
+  .error { color: var(--danger); font-size: 14px; margin-top: 14px; }
+  .signin .small { margin-top: 18px; }
+
+  /* List */
+  .listhead { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+  .listhead h1 { margin: 0; font-size: 28px; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+  .tile { padding: 14px 16px; }
+  .tile .v { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .tile .l { font-size: 13px; color: var(--muted); }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .chip {
+    border: 1px solid var(--line); background: var(--card); padding: 6px 13px; border-radius: 999px; cursor: pointer;
+    font-size: 14px; display: inline-flex; gap: 6px; align-items: center;
+  }
+  .chip.on { background: var(--accent); border-color: var(--accent); color: var(--onaccent); }
+  .chip .n { color: var(--faint); font-variant-numeric: tabular-nums; }
+  .chip.on .n { color: var(--onaccent); opacity: .7; }
+  .trips { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
+  .trip {
+    display: flex; gap: 12px; padding: 14px 16px; text-decoration: none; color: inherit; transition: border-color .15s, transform .15s;
+  }
+  .trip:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .kicon {
+    width: 40px; height: 40px; border-radius: 11px; flex: none; display: grid; place-items: center; font-size: 20px;
+    background: color-mix(in srgb, var(--k) 16%, transparent);
+  }
+  .trip .body { min-width: 0; flex: 1; }
+  .trip .top { display: flex; align-items: baseline; gap: 8px; }
+  .trip .route { font-weight: 700; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .trip .route.mono { font-family: var(--mono); font-size: 16px; }
+  .trip .fn { color: var(--muted); font-size: 14px; white-space: nowrap; }
+  .trip .date { margin-left: auto; color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .trip .sub { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .trip .facts { display: flex; gap: 14px; color: var(--muted); font-size: 13px; margin-top: 4px; font-variant-numeric: tabular-nums; flex-wrap: wrap; }
+  .rec { color: #e5372b; font-size: 12px; font-weight: 600; }
+  .empty { padding: 40px; text-align: center; color: var(--muted); }
+  .tools { display: flex; gap: 8px; align-items: center; }
+  .linkbtn {
+    background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 7px 12px; cursor: pointer; font-size: 14px;
+    color: var(--text); text-decoration: none; display: inline-flex; gap: 6px; align-items: center;
+  }
+  .linkbtn:hover { border-color: var(--accent); }
+
+  /* Detail */
+  .back { display: inline-flex; gap: 6px; align-items: center; text-decoration: none; font-size: 15px; margin-bottom: 14px; }
+  .dhead { display: flex; gap: 14px; align-items: center; margin-bottom: 18px; flex-wrap: wrap; }
+  .dhead .kicon { width: 52px; height: 52px; font-size: 26px; border-radius: 14px; }
+  .dhead h1 { margin: 0; font-size: 28px; line-height: 1.2; }
+  .dhead h1.mono { font-family: var(--mono); }
+  .dhead .when { color: var(--muted); font-size: 15px; }
+  .dhead .actions { margin-left: auto; display: flex; gap: 8px; }
+  .primary {
+    background: var(--accent); color: var(--onaccent); border: 0; border-radius: 10px; padding: 10px 16px; font-weight: 600;
+    cursor: pointer; display: inline-flex; gap: 8px; align-items: center;
+  }
+  .primary:disabled { opacity: .55; cursor: default; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .mapcard { overflow: hidden; position: sticky; top: 16px; }
+  #map { height: 520px; background: var(--chip); }
+  .chartcard { padding: 14px 16px 10px; margin-top: 16px; }
+  .chartcard .ch { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .chartcard h2 { font-size: 15px; margin: 0; }
+  .seg { display: inline-flex; background: var(--chip); border-radius: 9px; padding: 2px; }
+  .seg button { border: 0; background: none; padding: 4px 12px; border-radius: 7px; cursor: pointer; font-size: 13px; color: var(--muted); }
+  .seg button.on { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+  .chart { position: relative; height: 190px; }
+  .chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  .chart .tip {
+    position: absolute; pointer-events: none; background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+    padding: 4px 8px; font-size: 12px; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.15); font-variant-numeric: tabular-nums;
+  }
+  .chart .tip b { font-size: 13px; }
+  .axis text { fill: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .axis line { stroke: var(--line); }
+  .side section { padding: 14px 16px; margin-bottom: 16px; }
+  .side h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+  .row { display: flex; justify-content: space-between; gap: 16px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .row:first-of-type { border-top: 0; }
+  .row span:last-child { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; white-space: pre-wrap; }
+  .ap { display: flex; gap: 14px; padding: 6px 0; }
+  .ap + .ap { border-top: 1px solid var(--line); }
+  .ap .code { font-family: var(--mono); font-size: 24px; font-weight: 700; width: 74px; flex: none; }
+  .ap .nm { font-size: 14px; }
+  .ap .ct { font-size: 13px; color: var(--muted); }
+  .ap .tm { font-size: 13px; font-variant-numeric: tabular-nums; }
+  .ap .auto { font-size: 12px; color: var(--accent); }
+  .place { display: flex; gap: 12px; align-items: baseline; padding: 5px 0; }
+  .place + .place { border-top: 1px solid var(--line); }
+  .place .lb { color: var(--muted); width: 40px; flex: none; font-size: 14px; }
+  .place .pv { font-weight: 600; flex: 1; }
+  .place .tm { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+  .note { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); cursor: default; }
+  .note:first-of-type { border-top: 0; }
+  .note.pos { cursor: pointer; }
+  .note.pos:hover .nh { color: var(--accent); }
+  .note .ne { font-size: 18px; width: 24px; text-align: center; flex: none; }
+  .note .nh { font-size: 14px; font-weight: 500; }
+  .note .nd { font-size: 13px; color: var(--muted); white-space: pre-wrap; }
+  .note .nt { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .comment { font-size: 14px; white-space: pre-wrap; margin-top: 8px; }
+  .badge { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--chip); color: var(--muted); }
+
+  /* Map markers */
+  .pin { font-size: 18px; line-height: 26px; width: 26px; height: 26px; text-align: center; border-radius: 50%;
+         background: #fff; box-shadow: 0 1px 5px rgba(0,0,0,.35); }
+  .aplabel { font: 700 12px var(--mono); background: #fff; color: #111; border-radius: 5px; padding: 1px 5px;
+             box-shadow: 0 1px 4px rgba(0,0,0,.35); white-space: nowrap; }
+  .leaflet-popup-content { font-size: 13px; }
+
+  .loading { padding: 60px; text-align: center; color: var(--muted); }
+  .spinner { width: 28px; height: 28px; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%;
+             animation: spin .8s linear infinite; margin: 0 auto 12px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  footer { margin-top: 8px; text-align: center; font-size: 13px; color: var(--faint); padding: 0 0 32px; }
+  footer a { color: var(--muted); }
+
+  @media (max-width: 900px) {
+    .grid { grid-template-columns: 1fr; }
+    .mapcard { position: static; }
+    #map { height: 380px; }
+    .tiles { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media (max-width: 520px) {
+    .trips { grid-template-columns: 1fr; }
+    .user .who { display: none; }
+    .dhead h1 { font-size: 23px; }
+    .dhead .actions { margin-left: 0; width: 100%; }
+  }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="/"><img src="icon.png" alt="">AeroGPS</a>
+    <div class="user" id="user" hidden>
+      <img id="avatar" alt="" referrerpolicy="no-referrer">
+      <span class="who" id="who"></span>
+      <button class="ghost" id="signout">Sign out</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div id="view-loading" class="loading"><div class="spinner"></div>Loading…</div>
+
+  <div id="view-signin" hidden>
+    <div class="card signin">
+      <img class="logo" src="icon.png" alt="">
+      <h1>Your trips</h1>
+      <p>Sign in with the same account you use in the AeroGPS app to see your recorded flights, drives and walks.</p>
+      <button class="sbtn apple" id="apple">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.37 12.6c-.02-2.24 1.83-3.32 1.91-3.37-1.04-1.52-2.66-1.73-3.24-1.75-1.38-.14-2.69.81-3.39.81-.7 0-1.78-.79-2.92-.77-1.5.02-2.89.87-3.66 2.21-1.56 2.71-.4 6.72 1.12 8.92.75 1.07 1.63 2.28 2.79 2.24 1.12-.05 1.54-.72 2.9-.72 1.35 0 1.73.72 2.92.7 1.21-.02 1.97-1.09 2.71-2.17.85-1.25 1.2-2.45 1.22-2.52-.03-.01-2.34-.9-2.36-3.58zM14.14 6.03c.62-.75 1.04-1.79.92-2.83-.89.04-1.97.59-2.61 1.34-.57.66-1.07 1.72-.94 2.74 1 .08 2.01-.5 2.63-1.25z"/></svg>
+        Sign in with Apple
+      </button>
+      <button class="sbtn google" id="google">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+        Sign in with Google
+      </button>
+      <div class="error" id="signin-error" hidden></div>
+      <div class="or">or</div>
+      <button class="sbtn file" data-open-file>Open a Complete GPX file…</button>
+      <p class="small">Signing in is only for trips you back up from the app (Profile tab). Without an account, export a trip as <em>Complete GPX</em> in the app and open it here – the file is read in your browser and is not uploaded.</p>
+    </div>
+  </div>
+
+  <div id="view-list" hidden>
+    <div class="listhead">
+      <h1>My trips</h1>
+      <div class="tools">
+        <button class="linkbtn" id="refresh" title="Load trips again">↻ Refresh</button>
+        <button class="linkbtn" data-open-file>Open GPX file…</button>
+      </div>
+    </div>
+    <div class="tiles" id="tiles"></div>
+    <div class="chips" id="chips"></div>
+    <div class="trips" id="trips"></div>
+  </div>
+
+  <div id="view-detail" hidden></div>
+
+  <div id="view-message" hidden></div>
+  <input type="file" id="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" multiple hidden>
+</main>
+<footer><a href="/">AeroGPS</a> · <a href="support.html">Support</a> · <a href="privacy.html">Privacy</a></footer>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script type="module" src="js/trips.js"></script>
+</body>
+</html>

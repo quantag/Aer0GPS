@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AeroGPS Support</title>
+<meta name="description" content="Support, FAQ and privacy information for AeroGPS, the raw GPS, compass and accelerometer logger and trip recorder for iPhone.">
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="canonical" href="https://aerogps.site/support.html">
+<style>
+  :root {
+    --bg: #f5f7fb; --card: #ffffff; --text: #14213d; --muted: #5b6785;
+    --accent: #1f5fbf; --line: #dde3ee; --code: #eef2f8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0b1426; --card: #121f38; --text: #e8eefb; --muted: #9fb0d0;
+      --accent: #6fa8ff; --line: #22355a; --code: #0e1a30;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0b1426; --card: #121f38; --text: #e8eefb; --muted: #9fb0d0;
+    --accent: #6fa8ff; --line: #22355a; --code: #0e1a30;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 32px 16px 56px; }
+  header { display: flex; align-items: center; gap: 16px; margin-bottom: 28px; }
+  .icon {
+    width: 64px; height: 64px; border-radius: 15px; flex: none;
+    background: linear-gradient(#0a183a, #144696); display: grid; place-items: center;
+  }
+  h1 { font-size: 28px; line-height: 1.2; margin: 0; }
+  .tag { color: var(--muted); margin: 2px 0 0; }
+  section {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 20px 22px; margin-bottom: 18px;
+  }
+  h2 { font-size: 19px; margin: 0 0 10px; }
+  h3 { font-size: 16px; margin: 18px 0 4px; }
+  p, ul { margin: 6px 0; }
+  ul { padding-left: 20px; }
+  a { color: var(--accent); }
+  code { background: var(--code); padding: 1px 5px; border-radius: 5px; font-size: 14px; }
+  .contact a.btn {
+    display: inline-block; margin-top: 6px; padding: 10px 16px; border-radius: 10px;
+    background: var(--accent); color: #fff; text-decoration: none; font-weight: 600;
+  }
+  footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 28px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="icon" aria-hidden="true">
+      <svg width="44" height="44" viewBox="0 0 100 100">
+        <circle cx="50" cy="50" r="40" fill="none" stroke="#96b9eb" stroke-width="3"/>
+        <polygon points="62,14 44,50 56,52" fill="#ff453a"/>
+        <polygon points="38,86 56,52 44,50" fill="#f0f6ff"/>
+        <circle cx="50" cy="51" r="4" fill="#f0f6ff"/>
+      </svg>
+    </div>
+    <div>
+      <h1>AeroGPS Support</h1>
+      <p class="tag">Raw GPS, compass &amp; accelerometer logger and trip recorder for iPhone · <a href="index.html">Home</a> · <a href="trips.html">My trips</a></p>
+    </div>
+  </header>
+
+  <section class="contact" id="contact">
+    <h2>Contact</h2>
+    <p>Questions, bug reports or feature requests: email us and we usually reply within a few days. If you are reporting a problem, please attach the log (Share button on the Data tab) and say which iPhone model and iOS version you use.</p>
+    <a class="btn" href="mailto:sergii.salata@quantag-it.com?subject=AeroGPS%20support">Email support</a>
+    <p><a href="mailto:sergii.salata@quantag-it.com">sergii.salata@quantag-it.com</a></p>
+  </section>
+
+  <section id="about">
+    <h2>What AeroGPS does</h2>
+    <p>AeroGPS shows everything your iPhone's location service reports, live:</p>
+    <ul>
+      <li><strong>Data tab</strong> – latitude, longitude, altitude, accuracy, speed, course, compass heading and accelerometer, plus a scrolling log of every location fix and compass update.</li>
+      <li><strong>Map tab</strong> – a built-in world map that works fully offline, with your position, accuracy circle, direction arrow and the track you have travelled.</li>
+      <li><strong>Trips tab</strong> – record flights, drives, train and bike rides, walks and ship trips; see statistics, the route on the map, notes and costs; export a logbook.</li>
+      <li><strong>Profile tab</strong> – optional sign-in with Apple or Google to back up your trips and see them on <a href="trips.html">aerogps.site</a>.</li>
+    </ul>
+  </section>
+
+  <section id="faq">
+    <h2>Frequently asked questions</h2>
+
+    <h3>Does it work in Airplane Mode?</h3>
+    <p>Yes. Airplane Mode turns off cellular, Wi-Fi and Bluetooth, but GPS keeps working. The map is stored in the app, so no internet connection is needed.</p>
+
+    <h3>It says "Waiting for GPS fix". What should I do?</h3>
+    <ul>
+      <li>Hold the phone close to a window. On a plane, the metal fuselage blocks most of the sky.</li>
+      <li>Be patient: without internet the first fix can take a few minutes.</li>
+      <li>Starting the app on the ground before boarding helps it get a fix faster.</li>
+      <li>Check <em>Settings → Privacy &amp; Security → Location Services → AeroGPS</em> is set to <em>While Using the App</em> with <em>Precise Location</em> on.</li>
+    </ul>
+
+    <h3>Will it keep recording when the screen is locked?</h3>
+    <p>Yes. AeroGPS keeps receiving location updates in the background, so your track continues while the screen is off. iOS shows a blue location indicator in the status bar while this happens. If you close the app from the app switcher, recording stops; a trip that was being recorded continues when you open the app again.</p>
+
+    <h3>How do I record a trip?</h3>
+    <p>On the Trips tab, pick the type (Airplane, Car, Train, Bike, Walk or Ship) and tap <em>Start trip</em>. For flights, departure and arrival airports are detected from the takeoff and landing; you can add the flight number, seat and other details at any time. Tap <em>Stop</em> when you arrive.</p>
+
+    <h3>Can I add notes, fuel stops or meals?</h3>
+    <p>Yes. While recording, tap <em>Note</em>, <em>Fueling</em> or <em>Food</em>. Each note keeps its time and GPS position and is shown on the trip's map. Fuel and food prices are added up on the trip screen.</p>
+
+    <h3>Do I need an account?</h3>
+    <p>No. Everything works without one, and then your trips are stored only on your iPhone. If you sign in on the Profile tab (Sign in with Apple or Google), your trips are also backed up to the cloud, restored on any iPhone where you sign in, and visible at <a href="trips.html">aerogps.site</a>. Each trip shows whether it is in the cloud.</p>
+
+    <h3>How do I see my trips on the web?</h3>
+    <p>Open <a href="trips.html">aerogps.site/trips</a> and sign in with the same Apple or Google account you use in the app. You see your trips, their maps, statistics and notes, and can download each trip as a GPX file.</p>
+
+    <h3>How do I export or back up my trips?</h3>
+    <p>On a trip, tap the share button and choose <em>Complete GPX</em>: one file with the track, all trip details and notes, which also opens in Google Earth and other GPX apps. <em>Complete GPX for every trip</em> in the Trips list exports all trips at once.</p>
+
+    <h3>How do I delete my account?</h3>
+    <p>In the app, open the Profile tab and tap <em>Delete account</em>. After you confirm with one more sign-in, your account and all trips stored in the cloud are deleted. Trips on your iPhone are kept.</p>
+
+    <h3>How much battery does it use?</h3>
+    <p>Continuous GPS uses noticeably more power than normal use. On a two-hour flight expect roughly 10–20&nbsp;% battery, depending on your iPhone and screen brightness.</p>
+
+    <h3>Why is the compass wrong on a plane?</h3>
+    <p>The compass is a magnetometer, and the aircraft's metal structure and electronics disturb the magnetic field. The heading accuracy value shows how much to trust it. While moving, the map's direction arrow uses the GPS course instead, which is not affected.</p>
+
+    <h3>Can I see satellites, signal strength or the raw NMEA stream?</h3>
+    <p>No. iOS does not give apps satellite-level data. AeroGPS shows every field the system provides for each fix. The <code>$GPGGA</code> and <code>$GPRMC</code> lines in the log are generated from those values in standard NMEA format for convenience; satellite count and HDOP are left empty.</p>
+
+    <h3>What do the log line types mean?</h3>
+    <ul>
+      <li><code>LOC</code> – a location fix with all its fields. A negative accuracy means that value is not available.</li>
+      <li><code>HDG</code> – a compass update, with magnetic and true heading and the raw magnetic field.</li>
+      <li><code>APP</code> – app events: started, moved to background, screen locked, low power mode and so on.</li>
+      <li><code>GAP</code> / <code>WARN</code> – no new position for a while, usually because of poor sky view.</li>
+      <li><code>ERR</code> – an error from the location service. "locationUnknown" means there is no fix right now and the phone keeps trying.</li>
+    </ul>
+
+    <h3>How do I save or share the log?</h3>
+    <p>On the Data tab, tap the share button to send the log as text to Files, Mail, Messages or any other app, or the event log, which survives app restarts and helps explain recording gaps. Pause freezes the log; Clear empties it.</p>
+
+    <h3>How accurate is the map?</h3>
+    <p>The built-in map is good for following a flight or a long trip: coastlines and borders are accurate to roughly a kilometre. It is not meant for street-level navigation.</p>
+  </section>
+
+  <section id="privacy">
+    <h2>Privacy</h2>
+    <ul>
+      <li>Without an account, your trips and log stay on your iPhone and the app makes no network connections.</li>
+      <li>Signing in is optional. If you sign in, your trips are stored in your private cloud space (Google Firebase) so you can restore them and see them on the web. Nobody else can read them.</li>
+      <li>There are no analytics, no advertising and no tracking, and your data is never sold.</li>
+      <li>You can delete your account and its cloud data at any time from the Profile tab.</li>
+    </ul>
+    <p>Full details: <a href="privacy.html">Privacy Policy</a>.</p>
+  </section>
+
+  <section id="credits">
+    <h2>Credits</h2>
+    <p>Map data in the app: <a href="https://www.naturalearthdata.com">Natural Earth</a> (public domain). Airport data: <a href="https://github.com/mborsetti/airportsdata">airportsdata</a> (MIT). Maps on the website: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</p>
+  </section>
+
+  <footer>AeroGPS · <a href="index.html">Home</a> · <a href="privacy.html">Privacy</a> · Last updated December 2026</footer>
+</div>
+</body>
+</html>
