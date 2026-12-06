@@ -11,8 +11,8 @@
 			<string>Google Sign-In</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<!-- Replace with REVERSED_CLIENT_ID from GoogleService-Info.plist -->
-				<string>com.googleusercontent.apps.REPLACE-WITH-REVERSED-CLIENT-ID</string>
+				<!-- REVERSED_CLIENT_ID from GoogleService-Info.plist -->
+				<string>com.googleusercontent.apps.479749620453-8g6h4fenfuerkdmoeu2l84o69pdg1m51</string>
 			</array>
 		</dict>
 	</array>

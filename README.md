@@ -242,7 +242,7 @@ isn't set up.
 3. **Firestore Database** — create a database (production mode, a region near your
    users, e.g. `eur3`), then paste [`firestore.rules`](firestore.rules) into the **Rules**
    tab and publish.
-4. **Google URL scheme** — in `AeroGPS/Info.plist`, replace
+4. **Google URL scheme** — in `AeroGPS/Info.plist`, set (already done for the aer0gps project; redo if you use another one)
    `com.googleusercontent.apps.REPLACE-WITH-REVERSED-CLIENT-ID` with the
    `REVERSED_CLIENT_ID` value from `GoogleService-Info.plist`.
 5. **Sign in with Apple** — the capability is in `AeroGPS/AeroGPS.entitlements`; with

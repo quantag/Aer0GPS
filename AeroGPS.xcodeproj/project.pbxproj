@@ -31,6 +31,7 @@
 		A1B2C3D4E5F6000000000082 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D4E5F6000000000072 /* FirebaseFirestore */; };
 		A1B2C3D4E5F6000000000083 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D4E5F6000000000073 /* GoogleSignIn */; };
 		A1B2C3D4E5F6000000000084 /* GoogleSignInSwift in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D4E5F6000000000074 /* GoogleSignInSwift */; };
+		A1B2C3D4E5F6000000000054 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000044 /* GoogleService-Info.plist */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -56,6 +57,7 @@
 		A1B2C3D4E5F6000000000041 /* CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000000000042 /* ProfileScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileScreen.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000000000043 /* AeroGPS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AeroGPS.entitlements; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000044 /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -103,6 +105,7 @@
 				A1B2C3D4E5F6000000000041 /* CloudSync.swift */,
 				A1B2C3D4E5F6000000000042 /* ProfileScreen.swift */,
 				A1B2C3D4E5F6000000000043 /* AeroGPS.entitlements */,
+				A1B2C3D4E5F6000000000044 /* GoogleService-Info.plist */,
 				A1B2C3D4E5F600000000001A /* worldmap.bin */,
 				A1B2C3D4E5F600000000001E /* Info.plist */,
 				A1B2C3D4E5F600000000000A /* Assets.xcassets */,
@@ -189,6 +192,7 @@
 			files = (
 				A1B2C3D4E5F600000000000E /* Assets.xcassets in Resources */,
 				A1B2C3D4E5F600000000001D /* worldmap.bin in Resources */,
+				A1B2C3D4E5F6000000000054 /* GoogleService-Info.plist in Resources */,
 				A1B2C3D4E5F6000000000036 /* airports.tsv in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
