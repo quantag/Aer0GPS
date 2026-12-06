@@ -237,7 +237,7 @@ enum TripKind: String, Codable, CaseIterable, Identifiable {
         case .train:    return "Train rides"
         case .bike:     return "Bike rides"
         case .foot:     return "Walks"
-        case .ship:     return "Voyages"
+        case .ship:     return "Ship trips"
         }
     }
 
@@ -260,7 +260,7 @@ enum TripKind: String, Codable, CaseIterable, Identifiable {
         case .train:    return "Train ride"
         case .bike:     return "Bike ride"
         case .foot:     return "Walk"
-        case .ship:     return "Voyage"
+        case .ship:     return "Ship trip"
         }
     }
 
