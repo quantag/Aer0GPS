@@ -109,7 +109,7 @@ struct TripDetailView: View {
             TripEditView(trip: t, mode: .edit).environmentObject(store)
         }
         .sheet(item: $share) { item in
-            ShareSheet(items: item.urls)
+            ShareSheet(items: item.urls) { share = nil }
         }
         .sheet(item: $noteSheet) { sheet in
             NoteEditView(sheet: sheet).environmentObject(store)

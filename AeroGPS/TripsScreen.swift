@@ -63,7 +63,7 @@ struct TripsScreen: View {
                 TripEditView(trip: t, mode: .edit).environmentObject(store)
             }
             .sheet(item: $share) { item in
-                ShareSheet(items: item.urls)
+                ShareSheet(items: item.urls) { share = nil }
             }
             .sheet(item: $noteSheet) { sheet in
                 NoteEditView(sheet: sheet).environmentObject(store)
@@ -566,11 +566,16 @@ struct ShareItem: Identifiable {
     let urls: [URL]
 }
 
+/// System share sheet. `onDone` runs when it closes (shared, saved or cancelled): the sheet closes itself,
+/// and without clearing the SwiftUI state that presented it, the next share would not appear.
 struct ShareSheet: UIViewControllerRepresentable {
     let items: [Any]
+    var onDone: () -> Void = {}
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
+        let vc = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        vc.completionWithItemsHandler = { _, _, _, _ in onDone() }
+        return vc
     }
 
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
