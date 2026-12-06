@@ -48,8 +48,17 @@ struct TripsScreen: View {
             }
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        exportAll()
+                    Menu {
+                        Button {
+                            exportAll(complete: true)
+                        } label: {
+                            Label("Complete GPX for every trip", systemImage: "doc.badge.ellipsis")
+                        }
+                        Button {
+                            exportAll(complete: false)
+                        } label: {
+                            Label("Logbook CSV + all tracks", systemImage: "tablecells")
+                        }
                     } label: {
                         if exporting { ProgressView() } else { Image(systemName: "square.and.arrow.up") }
                     }
@@ -89,10 +98,10 @@ struct TripsScreen: View {
         }
     }
 
-    private func exportAll() {
+    private func exportAll(complete: Bool) {
         exporting = true
         Task {
-            let urls = await store.exportAll()
+            let urls = complete ? await store.exportAllComplete() : await store.exportAll()
             exporting = false
             if !urls.isEmpty { share = ShareItem(urls: urls) }
         }

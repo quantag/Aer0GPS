@@ -84,6 +84,12 @@ struct TripDetailView: View {
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 Menu {
+                    Button {
+                        export(trip, [.complete])
+                    } label: {
+                        Label("Complete GPX (all data)", systemImage: "doc.badge.ellipsis")
+                    }
+                    Divider()
                     Button("GPX track") { export(trip, [.gpx]) }
                     Button("CSV — every fix") { export(trip, [.csv]) }
                     Button("Summary (text)") { export(trip, [.summary]) }

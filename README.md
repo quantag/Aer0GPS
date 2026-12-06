@@ -196,6 +196,13 @@ details (all statistics are kept; only how they are shown changes).
 - Trips saved before trip types existed load as Airplane trips. Statistics are
   versioned: trips with statistics from an older version are recomputed from
   their saved track in the background on launch.
+- **Complete GPX** (first option in a trip's share menu; "Complete GPX for every trip"
+  in the Trips list) puts everything about a trip in one file: the track with speed,
+  course and GPS accuracy per point, all trip details and statistics, and every note
+  (notes with a position are waypoints). Any GPX app shows the track and the note
+  pins; AeroGPS data sits in `<extensions>` under the namespace
+  `https://quantag-it.com/xmlns/aerogps/1` (see `CompleteGPX.swift`), so the file can
+  be imported back without loss. Photos will travel in a ZIP next to it.
 - Recording keeps at most one point per second (about 3 MB for a 10-hour flight),
   skips stale fixes, and writes to disk every 10 s. If the app is killed while
   recording, the trip continues recording after the next launch.

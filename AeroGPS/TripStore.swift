@@ -347,7 +347,7 @@ final class TripStore: ObservableObject {
 
     // MARK: - Export
 
-    enum ExportKind { case gpx, csv, summary, notes }
+    enum ExportKind { case complete, gpx, csv, summary, notes }
 
     /// Writes export files for one trip to a temporary folder and returns their URLs.
     func exportFiles(_ trip: Trip, kinds: [ExportKind]) async -> [URL] {
@@ -355,6 +355,7 @@ final class TripStore: ObservableObject {
         var files: [URL?] = []
         for k in kinds {
             switch k {
+            case .complete: files.append(writeExport("\(trip.fileName) complete.gpx", CompleteGPX.make(trip, points: pts)))
             case .gpx:     files.append(writeExport("\(trip.fileName).gpx", TripExport.gpx([(trip, pts)])))
             case .csv:     files.append(writeExport("\(trip.fileName).csv", TripExport.pointsCSV(pts)))
             case .summary: files.append(writeExport("\(trip.fileName).txt", TripExport.summary(trip)))
@@ -377,6 +378,18 @@ final class TripStore: ObservableObject {
             trips.contains { !$0.tripNotes.isEmpty }
                 ? writeExport("AeroGPS notes \(stamp).csv", TripExport.notesCSV(trips)) : nil,
         ].compactMap { $0 }
+    }
+
+    /// One complete GPX per trip (track, details, notes) — a full backup of every trip.
+    func exportAllComplete() async -> [URL] {
+        var files: [URL] = []
+        for t in trips.sorted(by: { $0.date < $1.date }) {
+            let pts = await points(for: t)
+            if let url = writeExport("\(t.fileName) complete.gpx", CompleteGPX.make(t, points: pts)) {
+                files.append(url)
+            }
+        }
+        return files
     }
 
     private func writeExport(_ name: String, _ text: String) -> URL? {
