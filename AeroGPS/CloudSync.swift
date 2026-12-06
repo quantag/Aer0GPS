@@ -17,6 +17,9 @@ final class CloudSync: ObservableObject {
     @Published private(set) var lastSync: Date?
     @Published private(set) var cloudTripCount: Int?
     @Published var lastError: String?
+    /// Trip id → `updatedAt` (whole seconds) of the copy in the cloud, as of the last sync. Saved per account,
+    /// so each trip's storage status is known right after launch, even offline.
+    @Published private(set) var cloudVersions: [String: Double] = [:]
 
     private weak var store: TripStore?
     private(set) var uid: String?
@@ -50,6 +53,7 @@ final class CloudSync: ObservableObject {
         lastError = nil
         cloudTripCount = nil
         lastSync = uid.flatMap { UserDefaults.standard.object(forKey: "sync.last.\($0)") as? Date }
+        cloudVersions = uid.flatMap { UserDefaults.standard.dictionary(forKey: "sync.state.\($0)") as? [String: Double] } ?? [:]
         if uid != nil { schedule(after: 0) }
     }
 
@@ -85,6 +89,7 @@ final class CloudSync: ObservableObject {
                 try await deleteChunks(of: ref)
                 try await ref.setData(["deleted": true, "updatedAt": Date().timeIntervalSince1970.rounded(.down)])
                 pendingDeletes.remove(id)
+                setCloudVersion(id, nil)
             }
 
             // 2. What is in the cloud (from the server, so this fails fast when offline).
@@ -102,6 +107,7 @@ final class CloudSync: ObservableObject {
                 }
                 if r["deleted"] as? Bool == true {
                     store.removeLocal(trip.id)
+                    setCloudVersion(id, nil)
                     continue
                 }
                 let cloud = r["updatedAt"] as? Double ?? 0
@@ -111,6 +117,8 @@ final class CloudSync: ObservableObject {
                                      oldChunks: r["chunks"] as? Int ?? 0)
                 } else if cloud > local + 1.5 {
                     try await download(r, from: tripsRef.document(id), localPointCount: trip.stats.pointCount)
+                } else {
+                    setCloudVersion(id, cloud)          // already the same in the cloud
                 }
             }
 
@@ -156,6 +164,7 @@ final class CloudSync: ObservableObject {
             "date": trip.date.timeIntervalSince1970,
             "deleted": false,
         ])
+        setCloudVersion(trip.id.uuidString, (trip.updatedAt ?? trip.created).timeIntervalSince1970.rounded(.down))
     }
 
     private func download(_ r: [String: Any], from ref: DocumentReference, localPointCount: Int?) async throws {
@@ -173,6 +182,7 @@ final class CloudSync: ObservableObject {
             csv = parts.isEmpty ? "" : parts.joined(separator: "\n") + "\n"
         }
         store.applyRemote(trip, pointsCSV: csv)
+        setCloudVersion(trip.id.uuidString, r["updatedAt"] as? Double ?? 0)
     }
 
     private func deleteChunks(of ref: DocumentReference) async throws {
@@ -192,6 +202,30 @@ final class CloudSync: ObservableObject {
         }
         try await user.delete()
         UserDefaults.standard.removeObject(forKey: "sync.last.\(uid)")
+        UserDefaults.standard.removeObject(forKey: "sync.state.\(uid)")
+        cloudVersions = [:]
+    }
+
+    // MARK: - Per-trip status
+
+    enum TripStatus {
+        case phoneOnly      // signed out: the trip exists only on this phone
+        case recording      // uploaded once recording stops
+        case pending        // changed on the phone, not uploaded yet
+        case synced         // the cloud copy matches the phone
+    }
+
+    func status(for trip: Trip) -> TripStatus {
+        guard uid != nil else { return .phoneOnly }
+        if trip.isRecording { return .recording }
+        guard let cloud = cloudVersions[trip.id.uuidString] else { return .pending }
+        let local = (trip.updatedAt ?? trip.created).timeIntervalSince1970.rounded(.down)
+        return abs(local - cloud) < 1.5 ? .synced : .pending
+    }
+
+    private func setCloudVersion(_ id: String, _ version: Double?) {
+        cloudVersions[id] = version
+        if let uid { UserDefaults.standard.set(cloudVersions, forKey: "sync.state.\(uid)") }
     }
 
     private static func chunkID(_ i: Int) -> String { String(format: "%05d", i) }
