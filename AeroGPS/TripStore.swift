@@ -19,6 +19,11 @@ final class TripStore: ObservableObject {
     @Published private(set) var activePoints: [TripPoint] = []
     @Published var lastError: String?
 
+    /// Called after a finished trip was created or changed on this phone (used by cloud sync).
+    var onChange: (@MainActor () -> Void)?
+    /// Called after the user deleted a trip on this phone (used by cloud sync).
+    var onDelete: (@MainActor (UUID) -> Void)?
+
     var activeTrip: Trip? { trips.first(where: \.isRecording) }
 
     private let root: URL
@@ -100,13 +105,62 @@ final class TripStore: ObservableObject {
         save(trips[i])
     }
 
-    private func save(_ trip: Trip) {
+    /// Writes trip.json. `touch` marks the trip as changed now (its `updatedAt`), which tells cloud sync
+    /// to upload it; changes that came from the cloud are saved with `touch: false`.
+    private func save(_ trip: Trip, touch: Bool = true) {
+        var t = trip
+        if touch {
+            t.updatedAt = Date()
+            if let i = trips.firstIndex(where: { $0.id == t.id }) { trips[i].updatedAt = t.updatedAt }
+        }
         do {
-            try FileManager.default.createDirectory(at: dir(trip.id), withIntermediateDirectories: true)
-            try encoder.encode(trip).write(to: metaURL(trip.id), options: .atomic)
+            try FileManager.default.createDirectory(at: dir(t.id), withIntermediateDirectories: true)
+            try encoder.encode(t).write(to: metaURL(t.id), options: .atomic)
         } catch {
             lastError = "Could not save trip: \(error.localizedDescription)"
         }
+        if touch && !t.isRecording { onChange?() }
+    }
+
+    // MARK: - Cloud sync support
+
+    func encodeTrip(_ trip: Trip) throws -> Data { try encoder.encode(trip) }
+    func decodeTrip(_ data: Data) throws -> Trip { try decoder.decode(Trip.self, from: data) }
+
+    /// The saved points file as text (one CSV line per fix), read off the main thread.
+    func pointsText(_ trip: Trip) async -> String {
+        let url = pointsURL(trip.id)
+        return await Task.detached(priority: .utility) {
+            (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        }.value
+    }
+
+    /// Stores a trip that came from the cloud (new, or newer than the local copy), without marking it changed.
+    /// `pointsCSV` replaces the points file when given.
+    func applyRemote(_ remote: Trip, pointsCSV: String?) {
+        if let csv = pointsCSV {
+            do {
+                try FileManager.default.createDirectory(at: dir(remote.id), withIntermediateDirectories: true)
+                try csv.write(to: pointsURL(remote.id), atomically: true, encoding: .utf8)
+            } catch {
+                lastError = "Could not save downloaded track: \(error.localizedDescription)"
+                return
+            }
+        }
+        save(remote, touch: false)
+        if let i = trips.firstIndex(where: { $0.id == remote.id }) {
+            trips[i] = remote
+        } else {
+            trips.append(remote)
+        }
+        sortTrips()
+    }
+
+    /// Removes a trip that was deleted on another device (no delete notification back to sync).
+    func removeLocal(_ id: UUID) {
+        guard let trip = trips.first(where: { $0.id == id }), !trip.isRecording else { return }
+        try? FileManager.default.removeItem(at: dir(id))
+        trips.removeAll { $0.id == id }
     }
 
     private func readPoints(_ id: UUID) -> [TripPoint] {
@@ -134,6 +188,7 @@ final class TripStore: ObservableObject {
         t.created = Date()
         t.isRecording = true
         t.stats = TripStats()
+        t.updatedAt = Date()
         activePoints = []
         pending = []
         lastFlush = Date()
@@ -283,6 +338,7 @@ final class TripStore: ObservableObject {
         }
         try? FileManager.default.removeItem(at: dir(trip.id))
         trips.removeAll { $0.id == trip.id }
+        onDelete?(trip.id)
     }
 
     private func sortTrips() {

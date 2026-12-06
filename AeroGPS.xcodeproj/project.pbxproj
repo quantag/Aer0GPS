@@ -23,6 +23,14 @@
 		A1B2C3D4E5F6000000000036 /* airports.tsv in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000026 /* airports.tsv */; };
 		A1B2C3D4E5F6000000000037 /* TripNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000027 /* TripNote.swift */; };
 		A1B2C3D4E5F6000000000038 /* NoteViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000028 /* NoteViews.swift */; };
+		A1B2C3D4E5F6000000000050 /* AuthManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000040 /* AuthManager.swift */; };
+		A1B2C3D4E5F6000000000051 /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000041 /* CloudSync.swift */; };
+		A1B2C3D4E5F6000000000052 /* ProfileScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000042 /* ProfileScreen.swift */; };
+		A1B2C3D4E5F6000000000080 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D4E5F6000000000070 /* FirebaseCore */; };
+		A1B2C3D4E5F6000000000081 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D4E5F6000000000071 /* FirebaseAuth */; };
+		A1B2C3D4E5F6000000000082 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D4E5F6000000000072 /* FirebaseFirestore */; };
+		A1B2C3D4E5F6000000000083 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D4E5F6000000000073 /* GoogleSignIn */; };
+		A1B2C3D4E5F6000000000084 /* GoogleSignInSwift in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D4E5F6000000000074 /* GoogleSignInSwift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -44,6 +52,10 @@
 		A1B2C3D4E5F6000000000026 /* airports.tsv */ = {isa = PBXFileReference; lastKnownFileType = text; path = airports.tsv; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000000000027 /* TripNote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripNote.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000000000028 /* NoteViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteViews.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000040 /* AuthManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthManager.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000041 /* CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000042 /* ProfileScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileScreen.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000043 /* AeroGPS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AeroGPS.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -51,6 +63,11 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A1B2C3D4E5F6000000000080 /* FirebaseCore in Frameworks */,
+				A1B2C3D4E5F6000000000081 /* FirebaseAuth in Frameworks */,
+				A1B2C3D4E5F6000000000082 /* FirebaseFirestore in Frameworks */,
+				A1B2C3D4E5F6000000000083 /* GoogleSignIn in Frameworks */,
+				A1B2C3D4E5F6000000000084 /* GoogleSignInSwift in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -82,6 +99,10 @@
 				A1B2C3D4E5F6000000000026 /* airports.tsv */,
 				A1B2C3D4E5F6000000000027 /* TripNote.swift */,
 				A1B2C3D4E5F6000000000028 /* NoteViews.swift */,
+				A1B2C3D4E5F6000000000040 /* AuthManager.swift */,
+				A1B2C3D4E5F6000000000041 /* CloudSync.swift */,
+				A1B2C3D4E5F6000000000042 /* ProfileScreen.swift */,
+				A1B2C3D4E5F6000000000043 /* AeroGPS.entitlements */,
 				A1B2C3D4E5F600000000001A /* worldmap.bin */,
 				A1B2C3D4E5F600000000001E /* Info.plist */,
 				A1B2C3D4E5F600000000000A /* Assets.xcassets */,
@@ -113,6 +134,13 @@
 			dependencies = (
 			);
 			name = AeroGPS;
+			packageProductDependencies = (
+				A1B2C3D4E5F6000000000070 /* FirebaseCore */,
+				A1B2C3D4E5F6000000000071 /* FirebaseAuth */,
+				A1B2C3D4E5F6000000000072 /* FirebaseFirestore */,
+				A1B2C3D4E5F6000000000073 /* GoogleSignIn */,
+				A1B2C3D4E5F6000000000074 /* GoogleSignInSwift */,
+			);
 			productName = AeroGPS;
 			productReference = A1B2C3D4E5F6000000000006 /* AeroGPS.app */;
 			productType = "com.apple.product-type.application";
@@ -141,6 +169,10 @@
 				Base,
 			);
 			mainGroup = A1B2C3D4E5F6000000000003;
+			packageReferences = (
+				A1B2C3D4E5F6000000000060 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+				A1B2C3D4E5F6000000000061 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
+			);
 			productRefGroup = A1B2C3D4E5F6000000000005 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -173,6 +205,9 @@
 				A1B2C3D4E5F600000000000D /* ContentView.swift in Sources */,
 				A1B2C3D4E5F600000000001B /* MapScreen.swift in Sources */,
 				A1B2C3D4E5F600000000001C /* WorldMap.swift in Sources */,
+				A1B2C3D4E5F6000000000052 /* ProfileScreen.swift in Sources */,
+				A1B2C3D4E5F6000000000051 /* CloudSync.swift in Sources */,
+				A1B2C3D4E5F6000000000050 /* AuthManager.swift in Sources */,
 				A1B2C3D4E5F6000000000038 /* NoteViews.swift in Sources */,
 				A1B2C3D4E5F6000000000037 /* TripNote.swift in Sources */,
 				A1B2C3D4E5F6000000000035 /* TripMapView.swift in Sources */,
@@ -322,6 +357,7 @@
 				CURRENT_PROJECT_VERSION = 6;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = AeroGPS/AeroGPS.entitlements;
 				INFOPLIST_FILE = AeroGPS/Info.plist;
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Shows raw GPS fixes and compass heading.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -356,6 +392,7 @@
 				CURRENT_PROJECT_VERSION = 6;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = AeroGPS/AeroGPS.entitlements;
 				INFOPLIST_FILE = AeroGPS/Info.plist;
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Shows raw GPS fixes and compass heading.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -403,6 +440,53 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		A1B2C3D4E5F6000000000060 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 13.2.0;
+			};
+		};
+		A1B2C3D4E5F6000000000061 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/google/GoogleSignIn-iOS";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 10.1.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A1B2C3D4E5F6000000000070 /* FirebaseCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1B2C3D4E5F6000000000060 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCore;
+		};
+		A1B2C3D4E5F6000000000071 /* FirebaseAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1B2C3D4E5F6000000000060 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAuth;
+		};
+		A1B2C3D4E5F6000000000072 /* FirebaseFirestore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1B2C3D4E5F6000000000060 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseFirestore;
+		};
+		A1B2C3D4E5F6000000000073 /* GoogleSignIn */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1B2C3D4E5F6000000000061 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
+			productName = GoogleSignIn;
+		};
+		A1B2C3D4E5F6000000000074 /* GoogleSignInSwift */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1B2C3D4E5F6000000000061 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
+			productName = GoogleSignInSwift;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = A1B2C3D4E5F6000000000001 /* Project object */;
 }

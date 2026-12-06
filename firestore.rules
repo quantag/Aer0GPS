@@ -1,0 +1,11 @@
+rules_version = '2';
+
+// AeroGPS cloud backup: every signed-in user can read and write only their own data,
+// stored under users/{uid} (trips and their point chunks). Nothing else is accessible.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}
