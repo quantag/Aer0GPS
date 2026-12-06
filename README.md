@@ -242,9 +242,9 @@ isn't set up.
 3. **Firestore Database** — create a database (production mode, a region near your
    users, e.g. `eur3`), then paste [`firestore.rules`](firestore.rules) into the **Rules**
    tab and publish.
-4. **Google URL scheme** — in `AeroGPS/Info.plist`, set (already done for the aer0gps project; redo if you use another one)
-   `com.googleusercontent.apps.REPLACE-WITH-REVERSED-CLIENT-ID` with the
-   `REVERSED_CLIENT_ID` value from `GoogleService-Info.plist`.
+4. **Google URL scheme** — the URL scheme in `AeroGPS/Info.plist` must equal the
+   `REVERSED_CLIENT_ID` in `GoogleService-Info.plist` (already set for the `aer0gps`
+   project; update both if you switch to another Firebase project).
 5. **Sign in with Apple** — the capability is in `AeroGPS/AeroGPS.entitlements`; with
    automatic signing Xcode enables it for the App ID (Signing & Capabilities shows it).
 6. **Packages** — Xcode resolves Firebase (13.x) and GoogleSignIn (10.x) on first open
