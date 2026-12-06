@@ -20,6 +20,7 @@ const state = {
   filter: "all",
   points: new Map(),   // trip key → points (or a Promise while loading)
   profile: "altitude",
+  sort: (() => { try { return localStorage.getItem("aerogps.sort") === "old" ? "old" : "new"; } catch { return "new"; } })(),
   shared: new Map(),   // own trips: trip doc id → shareId
   shareOpen: false,    // the Share panel is open on the trip page
   public: new Map(),   // shareId → trip | {error} | Promise, for shared links (#/s/<shareId>)
@@ -252,7 +253,17 @@ function renderList() {
   for (const t of trips) counts[t.kind] = (counts[t.kind] || 0) + 1;
   const kinds = M.KIND_ORDER.filter((k) => counts[k]);
   if (state.filter !== "all" && !counts[state.filter]) state.filter = "all";
-  const shown = trips.filter((t) => state.filter === "all" || t.kind === state.filter);
+  const dir = state.sort === "old" ? 1 : -1;
+  const shown = trips.filter((t) => state.filter === "all" || t.kind === state.filter)
+    .sort((a, b) => dir * (M.tripDate(a) - M.tripDate(b)));
+  for (const b of $("sort").querySelectorAll("button")) {
+    b.classList.toggle("on", b.dataset.s === state.sort);
+    b.onclick = () => {
+      state.sort = b.dataset.s;
+      try { localStorage.setItem("aerogps.sort", state.sort); } catch { /* private mode */ }
+      renderList();
+    };
+  }
 
   // Totals
   let dist = 0, time = 0;
@@ -272,7 +283,7 @@ function renderList() {
     : "";
   for (const b of $("chips").querySelectorAll(".chip")) b.onclick = () => { state.filter = b.dataset.k; renderList(); };
 
-  $("trips").innerHTML = shown.length ? shown.map(tripCard).join("") : `<div class="card empty" style="grid-column:1/-1">
+  $("trips").innerHTML = shown.length ? shown.map(tripCard).join("") : `<div class="card empty">
       <b>No trips yet.</b><br>Trips you record in the AeroGPS app appear here once the app has backed them up
       (sign in on the Profile tab with this same account).</div>`;
   $("refresh").hidden = !state.user;
