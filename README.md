@@ -289,7 +289,9 @@ linked to the map, and **Complete GPX** download (byte-identical to the app's ex
 **Share → Create link** makes a public link `trips.html#/s/<shareId>` for one trip
 (20 random characters; `shares/{shareId}` + `users/{uid}/shared/{tripId}`, see
 [`firestore.rules`](firestore.rules)); **Stop sharing** deletes both documents and the link stops
-working. Shared trips can't be listed or found, only opened with the link.
+working. Shared trips can't be listed or found, only opened with the link. A **journey** is shared the same way
+(same link format): the link shows the journey and all its trips, including trips added later;
+`users/{uid}/publicTrips/{tripId}` marks the trips readable through a shared journey.
 **Journeys** (tab next to Trips) group trips, e.g. all flights, drives and train rides of
 one holiday: create a journey, add trips to it (on the journey page or on a trip's page),
 and see the totals (distance, travel time, days, by type), all tracks on one map, the

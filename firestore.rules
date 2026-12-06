@@ -1,38 +1,47 @@
 rules_version = '2';
 
 // AeroGPS cloud backup: every signed-in user can read and write only their own data,
-// stored under users/{uid} (trips and their point chunks).
+// stored under users/{uid} (trips and their point chunks, journeys).
 //
-// Sharing a trip (web): the owner creates
-//   shares/{shareId}               {uid, tripId, created}   shareId = 20 random characters
-//   users/{uid}/shared/{tripId}    {shareId, created}
-// Anyone who has the link (and so the unguessable shareId) can read that share document,
-// and through it that one trip and its point chunks while users/{uid}/shared/{tripId}
-// exists. Share documents can't be listed. Stop sharing deletes both documents.
+// Sharing by link (web). The owner creates a share document with a random 20-character id:
+//   shares/{shareId}                   {uid, tripId, created}  or  {uid, journeyId, created}
+// and, under their own data:
+//   users/{uid}/shared/{tripId}        {shareId}     a shared trip
+//   users/{uid}/sharedJourneys/{jid}   {shareId}     a shared journey
+//   users/{uid}/publicTrips/{tripId}   {journeyId}   each trip of a shared journey
+// Anyone with the link (and so the unguessable shareId) can read that share document, and
+// through it only the shared trip, or the shared journey and its trips, with their point
+// chunks. Nothing can be listed. Stop sharing deletes these documents.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /users/{uid}/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
 
-    function isShared(uid, tripId) {
-      return exists(/databases/$(database)/documents/users/$(uid)/shared/$(tripId));
+    function isPublicTrip(uid, tripId) {
+      return exists(/databases/$(database)/documents/users/$(uid)/shared/$(tripId))
+          || exists(/databases/$(database)/documents/users/$(uid)/publicTrips/$(tripId));
     }
 
     match /users/{uid}/trips/{tripId} {
-      allow get: if isShared(uid, tripId);
+      allow get: if isPublicTrip(uid, tripId);
     }
     match /users/{uid}/trips/{tripId}/chunks/{chunk} {
-      allow read: if isShared(uid, tripId);
+      allow read: if isPublicTrip(uid, tripId);
+    }
+    match /users/{uid}/journeys/{journeyId} {
+      allow get: if exists(/databases/$(database)/documents/users/$(uid)/sharedJourneys/$(journeyId));
     }
 
     match /shares/{shareId} {
       allow get: if true;
       allow create: if request.auth != null
         && request.resource.data.uid == request.auth.uid
-        && request.resource.data.tripId is string
         && shareId.size() >= 16
-        && request.resource.data.keys().hasOnly(['uid', 'tripId', 'created']);
+        && ((request.resource.data.keys().hasOnly(['uid', 'tripId', 'created'])
+             && request.resource.data.tripId is string)
+         || (request.resource.data.keys().hasOnly(['uid', 'journeyId', 'created'])
+             && request.resource.data.journeyId is string));
       allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
     }
   }

@@ -206,6 +206,16 @@ final class CloudSync: ObservableObject {
             }
             try await doc.reference.delete()
         }
+        // Journeys (made on the website), shared journeys and the trips they made public.
+        for name in ["sharedJourneys", "publicTrips", "journeys"] {
+            let docs = try await user.collection(name).getDocuments(source: .server)
+            for doc in docs.documents {
+                if name == "sharedJourneys", let shareID = doc.data()["shareId"] as? String, !shareID.isEmpty {
+                    try await db.collection("shares").document(shareID).delete()
+                }
+                try await doc.reference.delete()
+            }
+        }
         let snapshot = try await user.collection("trips").getDocuments(source: .server)
         for doc in snapshot.documents {
             try await deleteChunks(of: doc.reference)
