@@ -99,7 +99,8 @@ final class TripStore: ObservableObject {
     /// Recomputes a trip's statistics from its saved points (off the main thread).
     private func recomputeStats(_ trip: Trip) async {
         let pts = await points(for: trip)
-        let stats = await Task.detached(priority: .utility) { TripStats.compute(pts) }.value
+        let kind = trip.kind
+        let stats = await Task.detached(priority: .utility) { TripStats.compute(pts, kind: kind) }.value
         guard let i = trips.firstIndex(where: { $0.id == trip.id }), !trips[i].isRecording else { return }
         trips[i].stats = stats
         save(trips[i])
@@ -202,7 +203,7 @@ final class TripStore: ObservableObject {
         guard let i = trips.firstIndex(where: \.isRecording) else { return }
         flush()
         trips[i].isRecording = false
-        trips[i].stats = TripStats.compute(activePoints)
+        trips[i].stats = TripStats.compute(activePoints, kind: trips[i].kind)
         trips[i].autoDetectAirports()
         save(trips[i])
         activePoints = []
@@ -224,7 +225,7 @@ final class TripStore: ObservableObject {
         let statsInterval: TimeInterval = UIApplication.shared.applicationState == .active ? 5 : 60
         if now.timeIntervalSince(lastStatsUpdate) >= statsInterval {
             lastStatsUpdate = now
-            trips[i].stats = TripStats.compute(activePoints)
+            trips[i].stats = TripStats.compute(activePoints, kind: trips[i].kind)
             trips[i].autoDetectAirports()
             save(trips[i])
         }
@@ -281,13 +282,17 @@ final class TripStore: ObservableObject {
         t.autoDetectAirports()          // e.g. switched to Airplane: fill empty codes from the track
         trips[i] = t
         save(t)
+        // Moving time depends on the type (walking counts slower speeds as moving).
+        if old.kind.movingSpeed != t.kind.movingSpeed && !t.isRecording {
+            Task { await recomputeStats(t) }
+        }
     }
 
     /// Re-reads the track, recomputes statistics and re-detects both airports (replacing typed codes).
     func redetect(_ trip: Trip) async {
         let pts = await points(for: trip)
         guard let i = trips.firstIndex(where: { $0.id == trip.id }) else { return }
-        trips[i].stats = TripStats.compute(pts)
+        trips[i].stats = TripStats.compute(pts, kind: trips[i].kind)
         trips[i].autoDetectAirports(overwrite: true)
         save(trips[i])
     }

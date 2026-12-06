@@ -248,7 +248,7 @@ struct TripDetailView: View {
                 placeRow("From", trip.from, time: s.firstFix)
                 placeRow("To", trip.to, time: trip.isRecording ? nil : s.lastFix)
                 if !trip.vehicle.isEmpty {
-                    Label(trip.vehicle, systemImage: "car.fill").font(.subheadline)
+                    Label(trip.vehicle, systemImage: trip.kind.icon).font(.subheadline)
                 }
             } header: {
                 header
@@ -304,14 +304,14 @@ struct TripDetailView: View {
         let s = trip.stats
         let moving = s.movingTime
         return Section("Statistics") {
-            row("Driving time", Fmt.duration(moving))
+            row(trip.kind.travelTimeLabel, Fmt.duration(moving))
             row("Recorded", Fmt.duration(s.duration))
             if let d = s.duration, let m = moving, d - m >= 60 { row("Stopped", Fmt.duration(d - m)) }
             row("Distance", Fmt.distance(s.distance))
-            row("Max speed", Fmt.speed(s.maxSpeed, .car))
-            if let m = moving, m > 60, s.distance > 0 { row("Avg speed (moving)", Fmt.speed(s.distance / m, .car)) }
-            row("Max altitude", Fmt.altitude(s.maxAltitude, .car))
-            row("Min altitude", Fmt.altitude(s.minAltitude, .car))
+            row("Max speed", Fmt.speed(s.maxSpeed, trip.kind))
+            if let m = moving, m > 60, s.distance > 0 { row("Avg speed (moving)", Fmt.speed(s.distance / m, trip.kind)) }
+            row("Max altitude", Fmt.altitude(s.maxAltitude, trip.kind))
+            row("Min altitude", Fmt.altitude(s.minAltitude, trip.kind))
             row("Ascent / descent", s.ascent.map { a in "↑ \(Fmt.group(a)) m   ↓ \(Fmt.group(s.descent ?? 0)) m" } ?? "—")
             row("GPS fixes", "\(s.pointCount)")
             row("Longest GPS gap", s.pointCount > 1 ? Fmt.duration(s.longestGap) : "—")
@@ -431,12 +431,11 @@ struct ProfileChart: View {
         let step = max(1, valid.count / 400)
         return stride(from: 0, to: valid.count, by: step).map { i in
             let p = valid[i]
+            let flight = kind == .airplane
             let v: Double
-            switch (profile, kind) {
-            case (.altitude, .airplane): v = Double(p.alt) * 3.28084
-            case (.altitude, .car):      v = Double(p.alt)
-            case (.speed, .airplane):    v = Double(p.spd) * 1.943844
-            case (.speed, .car):         v = Double(p.spd) * 3.6
+            switch profile {
+            case .altitude: v = flight ? Double(p.alt) * 3.28084 : Double(p.alt)
+            case .speed:    v = flight ? Double(p.spd) * 1.943844 : Double(p.spd) * 3.6
             }
             return Sample(id: i, date: p.date, value: v)
         }

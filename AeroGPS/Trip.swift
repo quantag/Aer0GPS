@@ -101,7 +101,11 @@ struct TripStats: Codable, Hashable {
         return b.timeIntervalSince(a)
     }
 
-    static func compute(_ pts: [TripPoint]) -> TripStats {
+    static func compute(_ pts: [TripPoint], kind: TripKind) -> TripStats {
+        compute(pts, movingSpeed: kind.movingSpeed)
+    }
+
+    static func compute(_ pts: [TripPoint], movingSpeed: Float = 1.5) -> TripStats {
         var s = TripStats()
         s.version = currentVersion
         s.pointCount = pts.count
@@ -159,7 +163,7 @@ struct TripStats: Codable, Hashable {
         var moving = 0.0
         for i in pts.indices.dropFirst() {
             let a = pts[i - 1], b = pts[i], dt = b.t - a.t
-            if dt > 0 && dt <= 30 && a.spd >= 1.5 && b.spd >= 1.5 { moving += dt }
+            if dt > 0 && dt <= 30 && a.spd >= movingSpeed && b.spd >= movingSpeed { moving += dt }
         }
         s.movingTime = moving
         var j = 0
@@ -202,13 +206,105 @@ struct TripStats: Codable, Hashable {
 
 // MARK: - Trip
 
+/// How the trip is made. Airplane trips have airports, flight details and aviation units;
+/// every other type has a free-text route, a vehicle field and metric units.
 enum TripKind: String, Codable, CaseIterable, Identifiable {
     case airplane
     case car
+    case train
+    case bike
+    case foot
+    case ship
 
     var id: String { rawValue }
-    var name: String { self == .airplane ? "Airplane" : "Car" }
-    var icon: String { self == .airplane ? "airplane" : "car.fill" }
+
+    var name: String {
+        switch self {
+        case .airplane: return "Airplane"
+        case .car:      return "Car"
+        case .train:    return "Train"
+        case .bike:     return "Bike"
+        case .foot:     return "Walk"
+        case .ship:     return "Ship"
+        }
+    }
+
+    /// For list headers and totals: "Flights", "Drives", …
+    var plural: String {
+        switch self {
+        case .airplane: return "Flights"
+        case .car:      return "Drives"
+        case .train:    return "Train rides"
+        case .bike:     return "Bike rides"
+        case .foot:     return "Walks"
+        case .ship:     return "Voyages"
+        }
+    }
+
+    /// Title of a trip without a route: "Drive", "Walk", …
+    var untitled: String {
+        switch self {
+        case .airplane: return "Flight"
+        case .car:      return "Drive"
+        case .train:    return "Train ride"
+        case .bike:     return "Bike ride"
+        case .foot:     return "Walk"
+        case .ship:     return "Voyage"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .airplane: return "airplane"
+        case .car:      return "car.fill"
+        case .train:    return "train.side.front.car"
+        case .bike:     return "bicycle"
+        case .foot:     return "figure.walk"
+        case .ship:     return "ferry.fill"
+        }
+    }
+
+    /// Label for the time spent travelling (air time for flights, moving time otherwise).
+    var travelTimeLabel: String {
+        switch self {
+        case .airplane: return "Air time"
+        case .car:      return "Driving time"
+        case .train:    return "Travel time"
+        case .bike:     return "Riding time"
+        case .foot:     return "Walking time"
+        case .ship:     return "Sailing time"
+        }
+    }
+
+    /// Label of the vehicle field; nil when it makes no sense (walking).
+    var vehicleLabel: String? {
+        switch self {
+        case .airplane, .foot: return nil
+        case .car:   return "Vehicle"
+        case .train: return "Train"
+        case .bike:  return "Bike"
+        case .ship:  return "Ship"
+        }
+    }
+
+    var vehiclePlaceholder: String {
+        switch self {
+        case .car:   return "Optional, e.g. Tesla Model Y"
+        case .train: return "Optional, e.g. ICE 597"
+        case .bike:  return "Optional, e.g. gravel bike"
+        case .ship:  return "Optional, e.g. Color Fantasy"
+        default:     return "Optional"
+        }
+    }
+
+    /// Ground speed above which the trip counts as moving (walking is slower than driving in traffic).
+    var movingSpeed: Float {
+        switch self {
+        case .foot: return 0.4      // 1.4 km/h
+        case .bike: return 1.0      // 3.6 km/h
+        default:    return 1.5      // 5.4 km/h
+        }
+    }
 }
 
 struct Trip: Codable, Identifiable, Hashable {
@@ -241,14 +337,14 @@ struct Trip: Codable, Identifiable, Hashable {
     var toAirport: Airport? { isFlight ? Airports.shared.find(to) : nil }
     var date: Date { stats.firstFix ?? created }
 
-    /// "BGO → AMS"; for Car "Bergen → Voss", "Bergen → …" or "Drive" when no route was entered.
+    /// "BGO → AMS"; otherwise "Bergen → Voss", "Bergen → …", or "Drive" / "Walk" / … when no route was entered.
     var route: String {
         if isFlight {
             let a = from.isEmpty ? "???" : from.uppercased()
             let b = to.isEmpty ? "???" : to.uppercased()
             return "\(a) → \(b)"
         }
-        if from.isEmpty && to.isEmpty { return "Drive" }
+        if from.isEmpty && to.isEmpty { return kind.untitled }
         return "\(from.isEmpty ? "…" : from) → \(to.isEmpty ? "…" : to)"
     }
 
@@ -307,7 +403,7 @@ struct Trip: Codable, Identifiable, Hashable {
             if !from.isEmpty || !to.isEmpty { parts.append("\(from.isEmpty ? "XXX" : from)-\(to.isEmpty ? "XXX" : to)") }
             if !flightNumber.isEmpty { parts.append(flightNumber) }
         } else {
-            parts.append(from.isEmpty && to.isEmpty ? "Drive" : "\(from.isEmpty ? "start" : from)-\(to.isEmpty ? "end" : to)")
+            parts.append(from.isEmpty && to.isEmpty ? kind.untitled : "\(from.isEmpty ? "start" : from)-\(to.isEmpty ? "end" : to)")
         }
         let joined = parts.joined(separator: " ")
         let name = isFlight ? joined.uppercased() : joined
@@ -513,7 +609,7 @@ enum TripExport {
     static func summary(_ trip: Trip) -> String {
         let s = trip.stats
         let k = trip.kind
-        var lines = ["AeroGPS \(k == .airplane ? "flight" : "drive"): \(trip.title)"]
+        var lines = ["AeroGPS \(k.untitled.lowercased()): \(trip.title)"]
         func add(_ label: String, _ value: String) {
             lines.append("\(label):".padding(toLength: 12, withPad: " ", startingAt: 0) + value)
         }
@@ -523,7 +619,7 @@ enum TripExport {
             if !trip.vehicle.isEmpty { add("Vehicle", trip.vehicle) }
             if let d = s.firstFix { add("Start", Fmt.dateTime.string(from: d)) }
             if let d = s.lastFix { add("End", Fmt.dateTime.string(from: d)) }
-            add("Driving", Fmt.duration(s.movingTime))
+            add(k.travelTimeLabel.replacingOccurrences(of: " time", with: ""), Fmt.duration(s.movingTime))
             add("Recorded", Fmt.duration(s.duration))
             add("Distance", Fmt.distance(s.distance))
             add("Max speed", Fmt.speed(s.maxSpeed, k))
