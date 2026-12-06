@@ -6,6 +6,7 @@ import UIKit
 struct TripsScreen: View {
     @EnvironmentObject private var store: TripStore
     @EnvironmentObject private var sensors: SensorManager
+    @EnvironmentObject private var cloud: CloudSync
 
     @State private var newTrip: Trip?
     @State private var editing: Trip?
@@ -48,8 +49,17 @@ struct TripsScreen: View {
             }
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        exportAll()
+                    Menu {
+                        Button {
+                            exportAll(complete: true)
+                        } label: {
+                            Label("Complete GPX for every trip", systemImage: "doc.badge.ellipsis")
+                        }
+                        Button {
+                            exportAll(complete: false)
+                        } label: {
+                            Label("Logbook CSV + all tracks", systemImage: "tablecells")
+                        }
                     } label: {
                         if exporting { ProgressView() } else { Image(systemName: "square.and.arrow.up") }
                     }
@@ -63,7 +73,7 @@ struct TripsScreen: View {
                 TripEditView(trip: t, mode: .edit).environmentObject(store)
             }
             .sheet(item: $share) { item in
-                ShareSheet(items: item.urls)
+                ShareSheet(items: item.urls) { share = nil }
             }
             .sheet(item: $noteSheet) { sheet in
                 NoteEditView(sheet: sheet).environmentObject(store)
@@ -89,10 +99,10 @@ struct TripsScreen: View {
         }
     }
 
-    private func exportAll() {
+    private func exportAll(complete: Bool) {
         exporting = true
         Task {
-            let urls = await store.exportAll()
+            let urls = complete ? await store.exportAllComplete() : await store.exportAll()
             exporting = false
             if !urls.isEmpty { share = ShareItem(urls: urls) }
         }
@@ -231,7 +241,7 @@ struct TripsScreen: View {
     // MARK: - Trip list
 
     private var tripsSection: some View {
-        Section(filter == .airplane ? "Flights" : filter == .car ? "Drives" : "Trips") {
+        Section {
             if finished.isEmpty {
                 Text(hasFinished ? "No trips of this type yet."
                      : "No trips yet. Start recording before you leave (or any time on the way). "
@@ -241,7 +251,7 @@ struct TripsScreen: View {
             }
             ForEach(finished) { t in
                 NavigationLink(value: t.id) {
-                    TripRow(trip: t)
+                    TripRow(trip: t, storage: cloud.status(for: t))
                 }
                 .swipeActions {
                     Button {
@@ -258,6 +268,20 @@ struct TripsScreen: View {
                     .tint(.blue)
                 }
             }
+        } header: {
+            Text(filter == .airplane ? "Flights" : filter == .car ? "Drives" : "Trips")
+        } footer: {
+            if !finished.isEmpty {
+                if cloud.uid == nil {
+                    Label("Trips are stored only on this phone. Sign in on the Profile tab to back them up.",
+                          systemImage: "iphone")
+                } else {
+                    HStack(spacing: 14) {
+                        Label("In the cloud", systemImage: "checkmark.icloud.fill")
+                        Label("Waiting to upload", systemImage: "icloud.and.arrow.up")
+                    }
+                }
+            }
         }
     }
 }
@@ -266,6 +290,7 @@ struct TripsScreen: View {
 
 struct TripRow: View {
     let trip: Trip
+    var storage: CloudSync.TripStatus?
 
     var body: some View {
         let s = trip.stats
@@ -284,6 +309,7 @@ struct TripRow: View {
                     }
                     Spacer()
                     Text(trip.date, style: .date).font(.caption).foregroundColor(.secondary)
+                    if let storage { StorageIcon(status: storage) }
                 }
                 if trip.fromAirport != nil || trip.toAirport != nil {
                     let cities = [trip.fromAirport?.city, trip.toAirport?.city].map { $0 ?? "?" }
@@ -306,6 +332,45 @@ struct TripRow: View {
             }
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// ☁︎✓ in the cloud, ☁︎↑ waiting to upload, phone = only on this phone.
+struct StorageIcon: View {
+    let status: CloudSync.TripStatus
+
+    var body: some View {
+        Image(systemName: Self.symbol(status))
+            .font(.caption)
+            .foregroundColor(Self.color(status))
+            .accessibilityLabel(Self.text(status))
+    }
+
+    static func symbol(_ s: CloudSync.TripStatus) -> String {
+        switch s {
+        case .synced:    return "checkmark.icloud.fill"
+        case .pending:   return "icloud.and.arrow.up"
+        case .recording: return "record.circle"
+        case .phoneOnly: return "iphone"
+        }
+    }
+
+    static func color(_ s: CloudSync.TripStatus) -> Color {
+        switch s {
+        case .synced:    return .green
+        case .pending:   return .orange
+        case .recording: return .red
+        case .phoneOnly: return .secondary
+        }
+    }
+
+    static func text(_ s: CloudSync.TripStatus) -> String {
+        switch s {
+        case .synced:    return "On this phone and in the cloud"
+        case .pending:   return "On this phone, waiting to upload to the cloud"
+        case .recording: return "Uploads to the cloud when recording stops"
+        case .phoneOnly: return "Only on this phone — sign in on the Profile tab to back it up"
+        }
     }
 }
 
@@ -566,11 +631,16 @@ struct ShareItem: Identifiable {
     let urls: [URL]
 }
 
+/// System share sheet. `onDone` runs when it closes (shared, saved or cancelled): the sheet closes itself,
+/// and without clearing the SwiftUI state that presented it, the next share would not appear.
 struct ShareSheet: UIViewControllerRepresentable {
     let items: [Any]
+    var onDone: () -> Void = {}
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
+        let vc = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        vc.completionWithItemsHandler = { _, _, _, _ in onDone() }
+        return vc
     }
 
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}

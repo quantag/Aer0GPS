@@ -196,6 +196,13 @@ details (all statistics are kept; only how they are shown changes).
 - Trips saved before trip types existed load as Airplane trips. Statistics are
   versioned: trips with statistics from an older version are recomputed from
   their saved track in the background on launch.
+- **Complete GPX** (first option in a trip's share menu; "Complete GPX for every trip"
+  in the Trips list) puts everything about a trip in one file: the track with speed,
+  course and GPS accuracy per point, all trip details and statistics, and every note
+  (notes with a position are waypoints). Any GPX app shows the track and the note
+  pins; AeroGPS data sits in `<extensions>` under the namespace
+  `https://quantag-it.com/xmlns/aerogps/1` (see `CompleteGPX.swift`), so the file can
+  be imported back without loss. Photos will travel in a ZIP next to it.
 - Recording keeps at most one point per second (about 3 MB for a 10-hour flight),
   skips stale fixes, and writes to disk every 10 s. If the app is killed while
   recording, the trip continues recording after the next launch.
@@ -208,6 +215,53 @@ Airports: `airports.tsv` (~7,950 airports with an IATA code, 630 KB) is built fr
 [airportsdata](https://github.com/mborsetti/airportsdata) (MIT). Columns: IATA,
 ICAO, name, city, country, lat, lon, time zone. Takeoff and landing times are shown
 in the airport's local time.
+
+## Profile tab and cloud backup (optional)
+
+Signing in is optional; without it the app works exactly as before. Signed in with
+**Apple** or **Google** (Firebase Authentication), trips are backed up to Firestore and
+restored on any phone where the same account signs in.
+
+- The Profile tab shows the account (name, email, photo, provider, member since), the
+  backup status, **Sync now**, **Sign out** (trips stay on the phone) and **Delete
+  account** (asks to sign in once more, deletes all cloud data, revokes the Apple /
+  Google grant, deletes the account; trips on the phone are kept).
+- Sync runs after sign-in, when the app comes to the foreground, a few seconds after a
+  trip is stopped or edited, and on **Sync now**. The newer copy of a trip wins; a trip
+  being recorded is uploaded when stopped; a trip deleted on one device is deleted on
+  the others. Signed in, all trips on this phone are backed up to that account.
+- Firestore layout: `users/{uid}/trips/{tripId}` holds the trip (details, statistics,
+  notes) and `…/chunks/{n}` its track, 4,000 fixes per document. Access is limited to
+  the owner by [`firestore.rules`](firestore.rules).
+- Sign in with Apple is offered next to Google because App Review guideline 4.8
+  requires an equivalent privacy-friendly login whenever a social login is used.
+
+### Cloud backup setup
+
+Without these steps the app builds and runs, and the Profile tab says cloud sign-in
+isn't set up.
+
+1. **Firebase project** — in the [Firebase console](https://console.firebase.google.com)
+   create a project and add an iOS app with bundle ID `com.ogray.aerogps`. Download
+   `GoogleService-Info.plist` and drag it into the `AeroGPS` group in Xcode (tick the
+   AeroGPS target).
+2. **Authentication → Sign-in method** — enable **Google** and **Apple**.
+3. **Firestore Database** — create a database (production mode, a region near your
+   users, e.g. `eur3`), then paste [`firestore.rules`](firestore.rules) into the **Rules**
+   tab and publish.
+4. **Google URL scheme** — the URL scheme in `AeroGPS/Info.plist` must equal the
+   `REVERSED_CLIENT_ID` in `GoogleService-Info.plist` (already set for the `aer0gps`
+   project; update both if you switch to another Firebase project).
+5. **Sign in with Apple** — the capability is in `AeroGPS/AeroGPS.entitlements`; with
+   automatic signing Xcode enables it for the App ID (Signing & Capabilities shows it).
+6. **Packages** — Xcode resolves Firebase (13.x) and GoogleSignIn (10.x) on first open
+   (File → Packages → Resolve Package Versions if needed). Both require iOS 15+.
+7. **App Store Connect** — update App Privacy: name and email (account), precise
+   location (trips) and other user content (notes), all linked to the user and used
+   for app functionality only.
+
+`GoogleService-Info.plist` identifies your Firebase project. It is not a secret, but if
+this repository is public you may prefer to keep it out of git.
 
 ## Tuning
 

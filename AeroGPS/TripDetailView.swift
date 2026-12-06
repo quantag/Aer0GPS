@@ -8,6 +8,7 @@ struct TripDetailView: View {
 
     @EnvironmentObject private var store: TripStore
     @EnvironmentObject private var sensors: SensorManager
+    @EnvironmentObject private var cloud: CloudSync
     @Environment(\.dismiss) private var dismiss
 
     @State private var points: [TripPoint] = []
@@ -59,6 +60,7 @@ struct TripDetailView: View {
 
             routeSection(trip)
             statsSection(trip)
+            storageSection(trip)
             notesSection(trip)
             profileSection(trip, pts)
             detailsSection(trip)
@@ -84,6 +86,12 @@ struct TripDetailView: View {
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 Menu {
+                    Button {
+                        export(trip, [.complete])
+                    } label: {
+                        Label("Complete GPX (all data)", systemImage: "doc.badge.ellipsis")
+                    }
+                    Divider()
                     Button("GPX track") { export(trip, [.gpx]) }
                     Button("CSV — every fix") { export(trip, [.csv]) }
                     Button("Summary (text)") { export(trip, [.summary]) }
@@ -109,7 +117,7 @@ struct TripDetailView: View {
             TripEditView(trip: t, mode: .edit).environmentObject(store)
         }
         .sheet(item: $share) { item in
-            ShareSheet(items: item.urls)
+            ShareSheet(items: item.urls) { share = nil }
         }
         .sheet(item: $noteSheet) { sheet in
             NoteEditView(sheet: sheet).environmentObject(store)
@@ -153,6 +161,36 @@ struct TripDetailView: View {
     }
 
     // MARK: - Sections
+
+    /// Where the trip is stored: only on the phone, waiting to upload, or also in the cloud.
+    private func storageSection(_ trip: Trip) -> some View {
+        let status = cloud.status(for: trip)
+        return Section("Storage") {
+            HStack(spacing: 10) {
+                Image(systemName: StorageIcon.symbol(status))
+                    .foregroundColor(StorageIcon.color(status))
+                    .frame(width: 24)
+                Text(StorageIcon.text(status)).font(.subheadline)
+            }
+            if status == .pending {
+                if cloud.syncing {
+                    HStack {
+                        ProgressView()
+                        Text("Uploading…").font(.subheadline).foregroundColor(.secondary)
+                    }
+                } else {
+                    Button {
+                        Task { await cloud.syncNow() }
+                    } label: {
+                        Label("Upload now", systemImage: "icloud.and.arrow.up")
+                    }
+                }
+                if let error = cloud.lastError {
+                    Text(error).font(.caption).foregroundColor(.orange)
+                }
+            }
+        }
+    }
 
     private func notesSection(_ trip: Trip) -> some View {
         let costs = NoteCosts(trip.tripNotes)

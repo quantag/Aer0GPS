@@ -230,6 +230,8 @@ struct Trip: Codable, Identifiable, Hashable {
     /// from / to were filled automatically from the track (so a better detection may replace them).
     var autoFrom = false
     var autoTo = false
+    /// Last change made on any device (cloud sync uses it to pick the newer copy).
+    var updatedAt: Date?
     /// True until the user stops recording. Survives the app being killed, so recording resumes on relaunch.
     var isRecording = false
     var stats = TripStats()
@@ -335,6 +337,7 @@ extension Trip {
         autoFrom = try c.decodeIfPresent(Bool.self, forKey: .autoFrom) ?? false
         autoTo = try c.decodeIfPresent(Bool.self, forKey: .autoTo) ?? false
         isRecording = try c.decodeIfPresent(Bool.self, forKey: .isRecording) ?? false
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt)
         stats = (try? c.decodeIfPresent(TripStats.self, forKey: .stats)) ?? TripStats()
     }
 }
