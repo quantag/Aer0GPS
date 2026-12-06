@@ -267,18 +267,18 @@ this repository is public you may prefer to keep it out of git.
 
 ## Website (aerogps.site)
 
-The site is in [`website/`](website) and is served by Firebase Hosting
-([`firebase.json`](firebase.json)) with clean URLs:
+The site is in [`website/`](website): static files, uploaded as they are to the web root of
+aerogps.site (any web server; HTTPS is required for sign-in).
 
-| Page | File | |
-|---|---|---|
-| `/` | `index.html` | landing page with a **Log in** button |
-| `/support` | `support.html` | support and FAQ (was `aerogps-support.html`) |
-| `/privacy` | `privacy.html` | privacy policy (was `aerogps-privacy.html`) |
-| `/trips` | `trips.html` + `js/` | **My trips**: the user's trips, as in the app |
+| Page | |
+|---|---|
+| `index.html` | landing page with a **Log in** button |
+| `support.html` | support and FAQ (was `aerogps-support.html`) |
+| `privacy.html` | privacy policy (was `aerogps-privacy.html`) |
+| `trips.html` + `js/` | **My trips**: the user's trips, as in the app |
 
-The old file names redirect (301) to the new ones; small redirect pages with the old
-names are also kept in `website/` for hosts without redirect rules.
+Small pages with the old names (`aerogps.html`, `aerogps-support.html`,
+`aerogps-privacy.html`) forward to the new ones, so old links keep working.
 
 **My trips** signs in with Apple or Google (the same account as in the app, Firebase JS
 SDK 13.4 from gstatic), reads `users/{uid}/trips` and the track chunks (read only, same
@@ -292,31 +292,27 @@ model and formats; `data/airports.json` is generated from `AeroGPS/airports.tsv`
 
 ### Website setup
 
-1. **Web app** — Firebase console → Project settings → General → Your apps → Add app →
-   Web. Copy `apiKey` and `appId` into [`website/js/firebase-config.js`](website/js/firebase-config.js)
-   (until then the page says sign-in isn't set up; opening files still works).
-2. **Deploy** — `npm i -g firebase-tools`, `firebase login`, then from the repository
-   root `firebase deploy --only hosting` (the project `aer0gps` is set in `.firebaserc`).
-   Test locally first with `firebase emulators:start --only hosting` or any static
-   server in `website/`.
-3. **Domain** — Hosting → Add custom domain → `aerogps.site` (and `www.aerogps.site`
-   redirecting to it); add the DNS records Firebase shows at the domain registrar.
-4. **Authorized domains** — Authentication → Settings → Authorized domains: add
-   `aerogps.site` (and `www.aerogps.site`).
-5. **Apple on the web** — Sign in with Apple on a website needs a **Services ID**
+1. **Web app config** — the Firebase web app's `apiKey` and `appId` are in
+   [`website/js/firebase-config.js`](website/js/firebase-config.js) (Firebase console →
+   Project settings → Your apps → Web). They identify the project and are not secrets.
+2. **Upload** — copy the contents of `website/` to the web root, e.g.
+   `rsync -av --delete website/ user@server:/path/to/aerogps.site/`.
+   Test locally with `cd website && python3 -m http.server` (open GPX files works;
+   sign-in on localhost needs `localhost` in Authorized domains).
+3. **Authorized domains** — Firebase → Authentication → Settings → Authorized domains:
+   add `aerogps.site` (and `www.aerogps.site` if used).
+4. **Apple on the web** — Sign in with Apple on a website needs a **Services ID**
    (Apple Developer → Identifiers → Services IDs, e.g. `com.ogray.aerogps.web`) with Sign
    in with Apple enabled, domain `aer0gps.firebaseapp.com` and return URL
    `https://aer0gps.firebaseapp.com/__/auth/handler`; plus a Sign in with Apple **key**.
    Enter the Services ID, Team ID, key ID and private key in Firebase → Authentication →
    Sign-in method → Apple. The app keeps working with its bundle ID.
-6. **Safari tip (optional)** — browsers that block third-party storage can break sign-in
-   on a custom domain. Once `aerogps.site` is connected to Hosting, set
-   `authDomain: "aerogps.site"` in `firebase-config.js`, and add
-   `https://aerogps.site/__/auth/handler` to the Google OAuth client's authorized
-   redirect URIs (Google Cloud console → Credentials → the "Web client (auto created by
-   Google Service)") and to the Apple Services ID return URLs (domain `aerogps.site`).
-7. **App Store Connect** — set the support URL to `https://aerogps.site/support` and the
-   privacy policy URL to `https://aerogps.site/privacy`.
+5. **App Store Connect** — support URL `https://aerogps.site/support.html`, privacy
+   policy URL `https://aerogps.site/privacy.html`.
+
+`firebase.json` / `.firebaserc` are only needed to host the site on Firebase Hosting
+instead (`firebase deploy --only hosting`) or to deploy the Firestore rules with the
+Firebase CLI.
 
 ## Tuning
 
