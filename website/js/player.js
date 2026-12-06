@@ -41,6 +41,19 @@ class Tiles {
     }
     return e.ok ? e.img : null;
   }
+  /** Resolves when the tiles visible at cam are loaded (or failed), at most after `ms`. */
+  ready(cam, W, H, ms = 10000) {
+    const tz = clamp(Math.round(cam.z), 0, 18), scale = 2 ** (cam.z - tz), world = TILE * 2 ** tz;
+    const cx = cam.mx * world, cy = cam.my * world, waits = [];
+    for (let ty = Math.floor((cy - H / 2 / scale) / TILE); ty <= Math.floor((cy + H / 2 / scale) / TILE); ty++)
+      for (let tx = Math.floor((cx - W / 2 / scale) / TILE); tx <= Math.floor((cx + W / 2 / scale) / TILE); tx++) {
+        if (this.get(tz, tx, ty)) continue;
+        const n = 1 << tz, e = this.cache.get(`${tz}/${((tx % n) + n) % n}/${ty}`);
+        if (e && !e.failed) waits.push(new Promise((r) => { e.img.addEventListener("load", r, { once: true }); e.img.addEventListener("error", r, { once: true }); }));
+      }
+    if (!waits.length) return Promise.resolve();
+    return Promise.race([Promise.all(waits), new Promise((r) => setTimeout(r, ms))]);
+  }
   /** Draws the visible tiles at camera {mx, my, z}; missing tiles fall back to a parent tile. */
   draw(ctx, cam, W, H) {
     const tz = clamp(Math.round(cam.z), 0, 18);
@@ -213,6 +226,13 @@ export function buildStory(title, trips, opts = {}) {
       } else add("pause", 0.35, { leg: i });
     }
   });
+  // Keep the story short (about 40 s, good for TikTok/Reels): squeeze the middle part.
+  const budget = 40 - 2.4;
+  if (T - 2.4 > budget) {
+    const k = budget / (T - 2.4);
+    T = 2.4;
+    for (const x of seq.slice(1)) { const d = (x.end - x.start) * k; x.start = T; x.end = T + d; T += d; }
+  }
   add("outroFly", 1.6);
   add("outro", 3.6);
   const duration = T;
@@ -228,15 +248,13 @@ export function buildStory(title, trips, opts = {}) {
     return { p: [lerp(a[0], b[0], k), lerp(a[1], b[1], k)], i };
   };
 
-  function render(ctx, W, H, t, tiles) {
-    const s = Math.min(W, H) / 400;                           // UI scale (1 at 400 px wide)
+  function cameraAt(W, H, t) {
+    const s = Math.min(W, H) / 400;
     const top = 92 * s, bottom = 130 * s;
     const camAll = camFor(allBounds, W, H, top, bottom);
     const legCam = (i) => camFor(bounds([legs[i].line]), W, H, top, bottom);
     const seg = seq.find((x) => t < x.end) || seq.at(-1);
     const u = clamp((t - seg.start) / (seg.end - seg.start), 0, 1);
-
-    // Camera
     let cam = camAll;
     const flyCam = (A, B, k) => {
       const e = ease(k);
@@ -247,6 +265,14 @@ export function buildStory(title, trips, opts = {}) {
     if (seg.type === "fly") cam = flyCam(seg.leg ? legCam(seg.leg - 1) : camAll, legCam(seg.leg), u);
     else if (seg.type === "travel" || seg.type === "stay" || seg.type === "pause") cam = legCam(seg.leg);
     else if (seg.type === "outroFly") cam = flyCam(legs.length ? legCam(legs.length - 1) : camAll, camAll, u);
+    return cam;
+  }
+
+  function render(ctx, W, H, t, tiles) {
+    const s = Math.min(W, H) / 400;                           // UI scale (1 at 400 px wide)
+    const seg = seq.find((x) => t < x.end) || seq.at(-1);
+    const u = clamp((t - seg.start) / (seg.end - seg.start), 0, 1);
+    const cam = cameraAt(W, H, t);
 
     // Map
     ctx.fillStyle = "#aad3df"; ctx.fillRect(0, 0, W, H);
@@ -329,7 +355,7 @@ export function buildStory(title, trips, opts = {}) {
     ctx.textAlign = "left";
   }
 
-  return { duration, render, seq, empty: !legs.length };
+  return { duration, render, cameraAt, seq, empty: !legs.length };
 }
 
 // ---------- Drawing helpers ----------
@@ -397,16 +423,74 @@ function drawVehicle(ctx, kind, [x, y], ang, s, color, t, air) {
   ctx.restore();
 }
 
+// ---------- Video export (MP4, H.264, via WebCodecs) ----------
+
+export const canMakeVideo = () => typeof window.VideoEncoder === "function" && typeof window.VideoFrame === "function";
+
+/**
+ * Renders the story frame by frame into an MP4 (1080×1920, 30 fps). Waits for the map tiles of
+ * every frame, so the video never shows half-loaded maps. Returns a Blob.
+ */
+export async function makeVideo(story, { width = 1080, height = 1920, fps = 30, onProgress, signal } = {}) {
+  const { Muxer, ArrayBufferTarget } = await import("../vendor/mp4-muxer/mp4-muxer.mjs");
+  let config = null;
+  for (const codec of ["avc1.640033", "avc1.640028", "avc1.4d0033", "avc1.42003e"]) {
+    const c = { codec, width, height, bitrate: 8_000_000, framerate: fps, avc: { format: "avc" } };
+    try { if ((await VideoEncoder.isConfigSupported(c)).supported) { config = c; break; } } catch { /* next */ }
+  }
+  if (!config) throw new Error("This browser can't encode H.264 video.");
+
+  const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: "avc", width, height, frameRate: fps }, fastStart: "in-memory" });
+  let failure = null;
+  const encoder = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => { failure = e; } });
+  encoder.configure(config);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width; canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  const tiles = new Tiles(() => {});
+  const frames = Math.ceil(story.duration * fps) + fps;          // + 1 s on the last frame
+  for (let i = 0; i < frames; i++) {
+    if (signal && signal.aborted) { encoder.close(); throw new DOMException("Cancelled", "AbortError"); }
+    if (failure) throw failure;
+    const t = Math.min(story.duration, i / fps);
+    await tiles.ready(story.cameraAt(width, height, t), width, height);
+    story.render(ctx, width, height, t, tiles);
+    const frame = new VideoFrame(canvas, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) });
+    encoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
+    frame.close();
+    while (encoder.encodeQueueSize > 4) await new Promise((r) => setTimeout(r, 5));
+    if (i % 5 === 0) { onProgress && onProgress(i / frames); await new Promise((r) => setTimeout(r, 0)); }
+  }
+  await encoder.flush();
+  if (failure) throw failure;
+  muxer.finalize();
+  onProgress && onProgress(1);
+  return new Blob([muxer.target.buffer], { type: "video/mp4" });
+}
+
 // ---------- Player UI ----------
 
 /** Opens the full-screen player. loadTrips() resolves to trips with .points. */
-export async function openPlayer(title, loadTrips) {
+export async function openPlayer(title, loadTrips, opts = {}) {
   const el = document.createElement("div");
   el.className = "player";
   el.innerHTML = `<div class="pstage"><canvas></canvas><div class="pmsg">Preparing…</div></div>
     <div class="pbar"><button class="pbtn" data-a="play" aria-label="Play">▶</button>
       <div class="ptrack"><div class="pfill"></div></div>
-      <button class="pbtn" data-a="close" aria-label="Close">✕</button></div>`;
+      ${opts.link ? '<button class="pvid ghost2" data-a="link" disabled>🔗 Link</button>' : ""}
+      <button class="pvid" data-a="video" disabled>⤓ Video</button>
+      <button class="pbtn" data-a="close" aria-label="Close">✕</button></div>
+    <div class="pmake" hidden><div class="pmk"><b>Making video…</b><div class="pprog"><div></div></div>
+      <span class="small" data-r="pct">0%</span><button class="linkbtn" data-a="cancel">Cancel</button></div></div>
+    <div class="pmake" data-r="done" hidden><div class="pmk"><b>Your video is ready</b><span class="small" data-r="info"></span>
+      <button class="primary" data-a="save">⤓ Download</button>
+      <button class="primary" data-a="sharefile" hidden>Share video…</button>
+      <button class="linkbtn" data-a="donex">Close</button></div></div>
+    <div class="pmake" data-r="link" hidden><div class="pmk"><b>Share the animation</b>
+      <span class="small">Anyone with this link can watch this journey's animation and see its trips.</span>
+      <div class="sharelink"><input readonly data-r="url"><button class="primary" data-a="copy">Copy</button></div>
+      <button class="linkbtn" data-a="linkx">Close</button></div></div>`;
   document.body.appendChild(el);
   document.body.style.overflow = "hidden";
   const canvas = el.querySelector("canvas"), ctx = canvas.getContext("2d");
@@ -442,6 +526,7 @@ export async function openPlayer(title, loadTrips) {
   };
   const pause = () => { playing = false; btn.textContent = "▶"; cancelAnimationFrame(raf); };
   const close = () => {
+    if (abort) abort.abort();
     closed = true; pause(); el.remove(); document.body.style.overflow = "";
     window.removeEventListener("resize", onResize); document.removeEventListener("keydown", onKey);
   };
@@ -453,10 +538,65 @@ export async function openPlayer(title, loadTrips) {
   };
   const onResize = () => { size(); draw(); };
   const onKey = (e) => {
-    if (e.key === "Escape") close();
+    if (e.key === "Escape") { if (!el.querySelector(".pmake:not([hidden])")) close(); }
     if (e.key === " ") { e.preventDefault(); playing ? pause() : play(); }
   };
   btn.onclick = () => (playing ? pause() : play());
+  const vbtn = el.querySelector('[data-a="video"]'), make = el.querySelector(".pmake");
+  let abort = null;
+  vbtn.onclick = async () => {
+    if (!story) return;
+    if (!canMakeVideo()) { window.alert("This browser can't make videos. Try a current Chrome, Edge or Safari."); return; }
+    pause();
+    abort = new AbortController();
+    make.hidden = false;
+    const bar = make.querySelector(".pprog div"), pct = make.querySelector('[data-r="pct"]');
+    try {
+      const blob = await makeVideo(story, { signal: abort.signal, onProgress: (f) => { bar.style.width = `${f * 100}%`; pct.textContent = `${Math.round(f * 100)}%`; } });
+      showDone(blob);
+    } catch (e) {
+      if (e.name !== "AbortError") { console.error(e); window.alert(`Couldn't make the video: ${e.message || e}`); }
+    } finally { make.hidden = true; abort = null; }
+  };
+  make.querySelector('[data-a="cancel"]').onclick = () => abort && abort.abort();
+
+  // Finished video: download, or share the file (phones: TikTok, Instagram, Messages… via the share sheet).
+  const done = el.querySelector('[data-r="done"]');
+  const fileName = `${(title || "journey").replace(/[\\/:*?"<>|]+/g, "_").trim() || "journey"} – AeroGPS.mp4`;
+  function showDone(blob) {
+    const file = new File([blob], fileName, { type: "video/mp4" });
+    done.querySelector('[data-r="info"]').textContent = `MP4 · ${Math.round(story.duration)} s · ${(blob.size / 1048576).toFixed(1)} MB`;
+    const sh = done.querySelector('[data-a="sharefile"]');
+    let canShare = false;
+    try { canShare = !!(navigator.canShare && navigator.canShare({ files: [file] })); } catch { /* no */ }
+    sh.hidden = !canShare;
+    sh.onclick = () => navigator.share({ files: [file], title: title || "Journey" }).catch((e) => { if (e.name !== "AbortError") console.warn(e); });
+    done.querySelector('[data-a="save"]').onclick = () => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = fileName;
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    };
+    done.hidden = false;
+  }
+  done.querySelector('[data-a="donex"]').onclick = () => { done.hidden = true; };
+
+  // Link to the animation (shares the journey).
+  const lbtn = el.querySelector('[data-a="link"]'), linkBox = el.querySelector('[data-r="link"]');
+  if (lbtn) lbtn.onclick = async () => {
+    pause();
+    let url = null;
+    try { url = await opts.link(); } catch (e) { console.error(e); window.alert("Couldn't create the link. Try again."); }
+    if (!url) return;
+    linkBox.querySelector('[data-r="url"]').value = url;
+    linkBox.hidden = false;
+  };
+  linkBox.querySelector('[data-a="copy"]').onclick = async (ev) => {
+    const input = linkBox.querySelector('[data-r="url"]');
+    try { await navigator.clipboard.writeText(input.value); } catch { input.select(); document.execCommand("copy"); }
+    ev.target.textContent = "Copied"; setTimeout(() => (ev.target.textContent = "Copy"), 1500);
+  };
+  linkBox.querySelector('[data-a="linkx"]').onclick = () => { linkBox.hidden = true; };
   el.querySelector('[data-a="close"]').onclick = close;
   el.addEventListener("click", (e) => { if (e.target === el) close(); });
   track.addEventListener("pointerdown", (e) => { seek(e); track.setPointerCapture(e.pointerId); });
@@ -471,6 +611,8 @@ export async function openPlayer(title, loadTrips) {
     story = buildStory(title, trips);
     if (story.empty) { msg.textContent = "These trips have no track to show yet."; return; }
     msg.hidden = true;
+    vbtn.disabled = false;
+    if (lbtn) lbtn.disabled = false;
     // Warm up the tiles of the opening view, then start.
     draw();
     setTimeout(() => { if (!closed) play(); }, 700);

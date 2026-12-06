@@ -31,6 +31,7 @@ const state = {
   publicTrips: new Map(),    // trip doc id → journey id: trips readable through a shared journey
   jPanel: null,        // open panel on the journey page: "edit" | "add" | null
   newJourney: false,   // the New journey form is open
+  autoPlayed: new Set(), // shared journeys whose #/s/<id>/play link already opened the player
 };
 
 // ---------- Views ----------
@@ -837,17 +838,33 @@ function renderJourneyView(j, trips, pub) {
   show("journey");
   document.title = `${j.name} – AeroGPS`;
   if (trips.length) drawJourneyMap(trips, tripHref);
+  const jShare = {
+    what: "journey", get: () => state.sharedJourneys.get(j.id),
+    create: () => shareJourney(j), stop: () => unshareJourney(j.id, state.sharedJourneys.get(j.id)),
+  };
+  const playURL = (sid) => `${location.origin}${location.pathname}#/s/${sid}/play`;
   if ($("jplay")) $("jplay").onclick = () => openPlayer(j.name, async () => {
     const pts = await Promise.all(trips.map((t) => (t.stats.pointCount ? loadPoints(t) : Promise.resolve([]))));
     return trips.map((t, i) => ({ ...t, points: pts[i] }));
+  }, {
+    link: async () => {
+      if (pub) return playURL(pub.shareId);
+      let sid = state.sharedJourneys.get(j.id);
+      if (!sid) {
+        if (!window.confirm("Create a public link to this journey? Anyone with the link can watch the animation and see the journey's trips (maps, statistics, notes). You can stop sharing at any time on the journey page.")) return null;
+        await shareJourney(j);
+        sid = state.sharedJourneys.get(j.id);
+        const b = $("share"); if (b) { b.textContent = "🔗 Shared"; b.classList.add("on"); }
+        const box = $("sharebox"); if (box) { box.innerHTML = shareBoxHTML("journey", sid); wireShareBox(jShare); }
+      }
+      return playURL(sid);
+    },
   });
+  if (pub && pub.autoplay && !state.autoPlayed.has(pub.shareId) && $("jplay")) { state.autoPlayed.add(pub.shareId); $("jplay").click(); }
   if (pub) return;
 
   $("share").onclick = () => { state.shareOpen = !state.shareOpen; $("sharebox").hidden = !state.shareOpen; };
-  wireShareBox({
-    what: "journey", get: () => state.sharedJourneys.get(j.id),
-    create: () => shareJourney(j), stop: () => unshareJourney(j.id, state.sharedJourneys.get(j.id)),
-  });
+  wireShareBox(jShare);
 
   const toggle = (p) => { state.jPanel = state.jPanel === p ? null : p; $("jpedit").hidden = state.jPanel !== "edit"; $("jpadd").hidden = state.jPanel !== "add"; };
   $("jedit").onclick = () => toggle("edit");
@@ -1033,9 +1050,10 @@ function wireShareBox(o) {
 
 function randomId(n = 20) {
   const abc = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  const max = 256 - (256 % abc.length);                 // no modulo bias
   const b = crypto.getRandomValues(new Uint8Array(n * 2));
   let s = "";
-  for (const x of b) { if (x < 232) s += abc[x % 58]; if (s.length === n) break; }
+  for (const x of b) { if (x < max) s += abc[x % abc.length]; if (s.length === n) break; }
   return s.length === n ? s : randomId(n);
 }
 
@@ -1105,7 +1123,7 @@ function renderShared(id, sub) {
       : `<h1>Couldn't load the trip</h1><p>Check your connection and reload the page.</p>`);
   }
   if (v.journey) {
-    if (!sub) return renderJourneyView(v.journey, v.trips, { shareId: id });
+    if (!sub || sub === "play") return renderJourneyView(v.journey, v.trips, { shareId: id, autoplay: sub === "play" });
     const t = v.trips.find((x) => x.docId === sub);
     return t ? renderDetail(t.key) : message(`<h1>Trip not available</h1><p>This trip isn't part of the shared journey any more.</p>
       <a class="primary" href="#/s/${esc(id)}" style="text-decoration:none">Back to the journey</a>`);

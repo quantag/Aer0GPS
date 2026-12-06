@@ -232,6 +232,13 @@
   .pbar { display: flex; align-items: center; gap: 12px; width: min(560px, 100%); padding-top: 12px; }
   .pbtn { width: 44px; height: 44px; border-radius: 50%; border: 0; background: #fff; color: #111d36; font-size: 16px; cursor: pointer; flex: none; }
   .pbtn:hover { background: #e9eff9; }
+  .pvid { height: 44px; border-radius: 22px; border: 0; background: #6fa8ff; color: #08111f; font-weight: 700; padding: 0 16px; cursor: pointer; flex: none; }
+  .pvid.ghost2 { background: #fff; color: #111d36; }
+  .pvid:disabled { opacity: .5; cursor: default; }
+  .pmake { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(5,10,22,.6); }
+  .pmk { background: var(--card); color: var(--text); border-radius: 16px; padding: 20px 22px; width: min(320px, 90vw); display: grid; gap: 10px; }
+  .pprog { height: 8px; background: var(--chip); border-radius: 4px; overflow: hidden; }
+  .pprog div { height: 100%; width: 0; background: var(--accent); }
   .ptrack { flex: 1; height: 8px; border-radius: 4px; background: rgba(255,255,255,.25); cursor: pointer; position: relative; touch-action: none; }
   .pfill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 4px; background: #6fa8ff; }
   .badge { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--chip); color: var(--muted); }
