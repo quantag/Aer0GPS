@@ -7,11 +7,13 @@ struct TripDetailView: View {
     let tripID: UUID
 
     @EnvironmentObject private var store: TripStore
-    @EnvironmentObject private var sensors: SensorManager
     @EnvironmentObject private var cloud: CloudSync
     @Environment(\.dismiss) private var dismiss
 
     @State private var points: [TripPoint] = []
+    /// Track of a finished trip in map coordinates, prepared once (not on every redraw).
+    @State private var savedTrack: [SIMD2<Double>] = []
+    @State private var exporting = false
     @State private var loading = true
     @State private var editing: Trip?
     @State private var share: ShareItem?
@@ -35,8 +37,8 @@ struct TripDetailView: View {
 
     private func content(_ trip: Trip) -> some View {
         let pts = trip.isRecording ? store.activePoints : points
-        let track = pts.filter(\.hasGoodPosition).map(\.mercator)
-        let live = trip.isRecording ? sensors.location : nil
+        let track = trip.isRecording ? pts.filter(\.hasGoodPosition).map(\.mercator) : savedTrack
+        let live = trip.isRecording ? store.lastFix : nil
 
         return List {
             Section {
@@ -102,15 +104,20 @@ struct TripDetailView: View {
                         export(trip, trip.tripNotes.isEmpty ? [.gpx, .csv, .summary] : [.gpx, .csv, .summary, .notes])
                     }
                 } label: {
-                    Image(systemName: "square.and.arrow.up")
+                    if exporting { ProgressView() } else { Image(systemName: "square.and.arrow.up") }
                 }
+                .disabled(exporting)
                 Button("Edit") { editing = trip }
             }
         }
         .task(id: "\(trip.id)-\(trip.isRecording)") {
             guard !trip.isRecording else { loading = false; return }
             loading = true
-            points = await store.points(for: trip)
+            let loaded = await store.points(for: trip)
+            savedTrack = await Task.detached(priority: .userInitiated) {
+                loaded.filter(\.hasGoodPosition).map(\.mercator)
+            }.value
+            points = loaded
             loading = false
         }
         .sheet(item: $editing) { t in
@@ -154,8 +161,10 @@ struct TripDetailView: View {
     }
 
     private func export(_ trip: Trip, _ kinds: [TripStore.ExportKind]) {
+        exporting = true
         Task {
             let urls = await store.exportFiles(trip, kinds: kinds)
+            exporting = false
             if !urls.isEmpty { share = ShareItem(urls: urls) }
         }
     }
@@ -212,7 +221,7 @@ struct TripDetailView: View {
                 }
             }
             AddNoteMenu { kind in
-                noteSheet = NoteSheet(tripID: trip.id, note: store.newNote(kind, for: trip, location: sensors.location),
+                noteSheet = NoteSheet(tripID: trip.id, note: store.newNote(kind, for: trip),
                                       isNew: true)
             } label: {
                 Label("Add note", systemImage: "plus.circle")

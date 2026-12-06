@@ -6,7 +6,6 @@ import UIKit
 /// overall statistics, export the logbook.
 struct TripsScreen: View {
     @EnvironmentObject private var store: TripStore
-    @EnvironmentObject private var sensors: SensorManager
     @EnvironmentObject private var cloud: CloudSync
 
     @State private var newTrip: Trip?
@@ -113,13 +112,13 @@ struct TripsScreen: View {
         if let t = store.activeTrip {
             Section {
                 NavigationLink(value: t.id) {
-                    RecordingCard(trip: t, location: sensors.location)
+                    RecordingCard(trip: t, location: store.lastFix)
                 }
                 // One tap per note type: quick to use on the road.
                 HStack(spacing: 8) {
                     ForEach(NoteKind.allCases) { k in
                         Button {
-                            noteSheet = NoteSheet(tripID: t.id, note: store.newNote(k, for: t, location: sensors.location),
+                            noteSheet = NoteSheet(tripID: t.id, note: store.newNote(k, for: t),
                                                   isNew: true)
                         } label: {
                             VStack(spacing: 3) {
