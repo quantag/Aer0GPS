@@ -484,8 +484,8 @@ export async function openPlayer(title, loadTrips, opts = {}) {
     <div class="pmake" hidden><div class="pmk"><b>Making video…</b><div class="pprog"><div></div></div>
       <span class="small" data-r="pct">0%</span><button class="linkbtn" data-a="cancel">Cancel</button></div></div>
     <div class="pmake" data-r="done" hidden><div class="pmk"><b>Your video is ready</b><span class="small" data-r="info"></span>
+      <button class="primary" data-a="sharefile" hidden>Save to Photos / Share…</button>
       <button class="primary" data-a="save">⤓ Download</button>
-      <button class="primary" data-a="sharefile" hidden>Share video…</button>
       <button class="linkbtn" data-a="donex">Close</button></div></div>
     <div class="pmake" data-r="link" hidden><div class="pmk"><b>Share the animation</b>
       <span class="small">Anyone with this link can watch this journey's animation and see its trips.</span>
@@ -570,6 +570,7 @@ export async function openPlayer(title, loadTrips, opts = {}) {
     let canShare = false;
     try { canShare = !!(navigator.canShare && navigator.canShare({ files: [file] })); } catch { /* no */ }
     sh.hidden = !canShare;
+    done.querySelector('[data-a="save"]').className = canShare ? "linkbtn" : "primary";   // phones: sharing first
     sh.onclick = () => navigator.share({ files: [file], title: title || "Journey" }).catch((e) => { if (e.name !== "AbortError") console.warn(e); });
     done.querySelector('[data-a="save"]').onclick = () => {
       const a = document.createElement("a");
