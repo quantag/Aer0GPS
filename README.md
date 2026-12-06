@@ -159,7 +159,7 @@ later in the trip's details.
   **New trip with details…** lets you enter details first.
 - **Airplane**: From / To are airports (IATA or ICAO code, or search by city), plus
   flight number, airline, aircraft, seat and notes. Speeds in kt, altitudes in ft.
-- **All other types** (Car, Train, Bike, Walk, Ship): the route is optional free text,
+- **All other types** (Car, Bus, Train, Bike, Walk, Ship): the route is optional free text,
   plus vehicle / train / bike / ship (not for walks) and notes. No airport detection.
   Statistics: travel time (moving faster than 5 km/h; 3.6 km/h for bikes, 1.4 km/h
   for walks), stopped time, distance, max and average speed, max / min altitude, total

@@ -385,6 +385,7 @@ extension TripKind {
         switch self {
         case .airplane: return .blue
         case .car:      return .green
+        case .bus:      return .yellow
         case .train:    return .purple
         case .bike:     return .orange
         case .foot:     return .teal
