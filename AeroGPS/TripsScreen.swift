@@ -226,7 +226,7 @@ struct TripsScreen: View {
         } label: {
             HStack(spacing: 5) {
                 if let kind { Image(systemName: kind.icon) }
-                Text(kind?.plural ?? "All")
+                Text(kind?.filterName ?? "All")
             }
             .font(.subheadline.weight(.medium))
             .padding(.horizontal, 12)

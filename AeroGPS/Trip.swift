@@ -241,6 +241,15 @@ enum TripKind: String, Codable, CaseIterable, Identifiable {
         }
     }
 
+    /// Label of the type's filter chip in the Trips list.
+    var filterName: String {
+        switch self {
+        case .car:   return "Car"
+        case .train: return "Train"
+        default:     return plural
+        }
+    }
+
     /// Title of a trip without a route: "Drive", "Walk", …
     var untitled: String {
         switch self {
