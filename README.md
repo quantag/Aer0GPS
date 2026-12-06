@@ -295,7 +295,10 @@ working. Shared trips can't be listed or found, only opened with the link. A **j
 **Journeys** (tab next to Trips) group trips, e.g. all flights, drives and train rides of
 one holiday: create a journey, add trips to it (on the journey page or on a trip's page),
 and see the totals (distance, travel time, days, by type), all tracks on one map, the
-timeline with stays in between, records, countries and costs. A trip belongs to at most
+timeline with stays in between, records, countries and costs. **▶ Play** on a journey page (also on shared links) plays a short animated story of the
+journey: a cartoon vehicle travels each trip's real track on the map, stays drop a pin,
+and it ends with the totals (`js/player.js`, drawn on one canvas so it can later be
+exported as a video). A trip belongs to at most
 one journey. Stored in `users/{uid}/journeys/{id}` as `{name, comment, tripIds, created,
 updatedAt}`, separate from the trips, so the app's sync never touches them.
 Without signing in, Complete GPX files (or any GPX track) can be opened from disk; they

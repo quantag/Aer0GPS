@@ -223,6 +223,17 @@
   .jcomment { color: var(--muted); white-space: pre-wrap; margin: -8px 0 16px; font-size: 15px; }
   .inline { display: flex; gap: 8px; margin-top: 8px; }
   .inline input { flex: 1; min-width: 0; font: inherit; font-size: 14px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  /* Journey player */
+  .player { position: fixed; inset: 0; z-index: 5000; background: rgba(5,10,22,.92); display: flex; flex-direction: column;
+            align-items: center; padding: 16px 12px 12px; }
+  .pstage { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; position: relative; }
+  .pstage canvas { border-radius: 18px; box-shadow: 0 10px 40px rgba(0,0,0,.5); background: #aad3df; }
+  .pmsg { position: absolute; color: #fff; font-size: 15px; }
+  .pbar { display: flex; align-items: center; gap: 12px; width: min(560px, 100%); padding-top: 12px; }
+  .pbtn { width: 44px; height: 44px; border-radius: 50%; border: 0; background: #fff; color: #111d36; font-size: 16px; cursor: pointer; flex: none; }
+  .pbtn:hover { background: #e9eff9; }
+  .ptrack { flex: 1; height: 8px; border-radius: 4px; background: rgba(255,255,255,.25); cursor: pointer; position: relative; touch-action: none; }
+  .pfill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 4px; background: #6fa8ff; }
   .badge { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--chip); color: var(--muted); }
 
   /* Map markers */

@@ -4,6 +4,7 @@
 // locally without signing in.
 import * as M from "./model.js";
 import { firebaseConfig } from "./firebase-config.js";
+import { openPlayer } from "./player.js";
 
 const SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
 const $ = (id) => document.getElementById(id);
@@ -798,8 +799,10 @@ function renderJourneyView(j, trips, pub) {
       <div class="kicon jicon">🧭</div>
       <div><h1>${esc(j.name)}</h1>
         <div class="when">${st.start ? esc(`${spanText(st.start, st.end)} · ${dayCount(st.start, st.end)} days`) : "No trips yet"}</div></div>
-      ${pub ? "" : `<div class="actions"><button class="linkbtn${shareId ? " on" : ""}" id="share">${shareId ? "🔗 Shared" : "🔗 Share"}</button>
-        <button class="linkbtn" id="jedit">✎ Edit</button><button class="primary" id="jadd">＋ Add trips</button></div>`}
+      ${pub ? (trips.length ? `<div class="actions"><button class="primary" id="jplay">▶ Play</button></div>` : "") : `<div class="actions">
+        ${trips.length ? '<button class="primary" id="jplay">▶ Play</button>' : ""}
+        <button class="linkbtn${shareId ? " on" : ""}" id="share">${shareId ? "🔗 Shared" : "🔗 Share"}</button>
+        <button class="linkbtn" id="jedit">✎ Edit</button><button class="linkbtn" id="jadd">＋ Add trips</button></div>`}
     </div>
     ${j.comment ? `<div class="jcomment">${esc(j.comment)}</div>` : ""}
     ${pub ? "" : `<div class="card sharebox" id="sharebox" ${state.shareOpen ? "" : "hidden"}>${shareBoxHTML("journey", shareId)}</div>
@@ -834,6 +837,10 @@ function renderJourneyView(j, trips, pub) {
   show("journey");
   document.title = `${j.name} – AeroGPS`;
   if (trips.length) drawJourneyMap(trips, tripHref);
+  if ($("jplay")) $("jplay").onclick = () => openPlayer(j.name, async () => {
+    const pts = await Promise.all(trips.map((t) => (t.stats.pointCount ? loadPoints(t) : Promise.resolve([]))));
+    return trips.map((t, i) => ({ ...t, points: pts[i] }));
+  });
   if (pub) return;
 
   $("share").onclick = () => { state.shareOpen = !state.shareOpen; $("sharebox").hidden = !state.shareOpen; };
