@@ -290,6 +290,12 @@ linked to the map, and **Complete GPX** download (byte-identical to the app's ex
 (20 random characters; `shares/{shareId}` + `users/{uid}/shared/{tripId}`, see
 [`firestore.rules`](firestore.rules)); **Stop sharing** deletes both documents and the link stops
 working. Shared trips can't be listed or found, only opened with the link.
+**Journeys** (tab next to Trips) group trips, e.g. all flights, drives and train rides of
+one holiday: create a journey, add trips to it (on the journey page or on a trip's page),
+and see the totals (distance, travel time, days, by type), all tracks on one map, the
+timeline with stays in between, records, countries and costs. A trip belongs to at most
+one journey. Stored in `users/{uid}/journeys/{id}` as `{name, comment, tripIds, created,
+updatedAt}`, separate from the trips, so the app's sync never touches them.
 Without signing in, Complete GPX files (or any GPX track) can be opened from disk; they
 are read in the browser and not uploaded. `js/model.js` is the web port of the trip
 model and formats; `data/airports.json` is generated from `AeroGPS/airports.tsv`.

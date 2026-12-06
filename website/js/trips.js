@@ -24,11 +24,15 @@ const state = {
   shared: new Map(),   // own trips: trip doc id → shareId
   shareOpen: false,    // the Share panel is open on the trip page
   public: new Map(),   // shareId → trip | {error} | Promise, for shared links (#/s/<shareId>)
+  journeys: new Map(), // journey id → {id, name, comment, tripIds, created, updatedAt}
+  tripJourney: new Map(), // trip doc id → journey id (a trip is in at most one journey)
+  jPanel: null,        // open panel on the journey page: "edit" | "add" | null
+  newJourney: false,   // the New journey form is open
 };
 
 // ---------- Views ----------
 
-const VIEWS = ["loading", "signin", "list", "detail", "message"];
+const VIEWS = ["loading", "signin", "list", "journeys", "journey", "detail", "message"];
 function show(name) {
   for (const v of VIEWS) $("view-" + v).hidden = v !== name;
 }
@@ -50,13 +54,19 @@ function render() {
     if (state.loadError) return message(`<h1>Couldn't load trips</h1><p>${esc(state.loadError)}</p>
       <button class="primary" id="retry">Try again</button>`), ($("retry").onclick = () => loadTrips());
     if (!state.loaded) return loading("Loading your trips…");
+    const j = location.hash.match(/^#\/journey\/([A-Za-z0-9]+)/);
+    if (j) return renderJourney(j[1]);
+    if (location.hash.startsWith("#/journeys")) return renderJourneys();
     return renderList();
   }
   if (state.files.length) return renderList();
   if (!state.authKnown && state.fb) return loading();
   show("signin");
 }
-window.addEventListener("hashchange", () => { state.shareOpen = false; render(); window.scrollTo(0, 0); });
+window.addEventListener("hashchange", () => {
+  state.shareOpen = false; state.jPanel = null; state.newJourney = false;
+  render(); window.scrollTo(0, 0);
+});
 
 // ---------- Firebase ----------
 
@@ -84,7 +94,7 @@ async function initFirebase() {
       showUser();
       if (changed) {
         state.trips = []; state.points = new Map(); state.loaded = false; state.loadError = null; state.filter = "all";
-        state.shared = new Map();
+        state.shared = new Map(); state.journeys = new Map(); state.tripJourney = new Map();
         if (u) loadTrips();
       }
       render();
@@ -155,9 +165,10 @@ async function loadTrips() {
   state.loaded = false; state.loadError = null;
   render();
   try {
-    const [snap, shared] = await Promise.all([
+    const [snap, shared, journeys] = await Promise.all([
       fs.getDocs(fs.collection(db, "users", uid, "trips")),
       fs.getDocs(fs.collection(db, "users", uid, "shared")).catch((e) => (console.warn(e), null)),
+      fs.getDocs(fs.collection(db, "users", uid, "journeys")),
     ]);
     if (!state.user || state.user.uid !== uid) return;
     state.shared = new Map();
@@ -182,6 +193,18 @@ async function loadTrips() {
     // Trips deleted in the app: stop sharing them.
     const ids = new Set(trips.map((t) => t.docId));
     for (const [tripId, shareId] of state.shared) if (!ids.has(tripId)) unshare(tripId, shareId).catch(() => {});
+    state.journeys = new Map();
+    journeys.forEach((d) => {
+      const r = d.data();
+      state.journeys.set(d.id, { id: d.id, name: String(r.name || "Journey"), comment: String(r.comment || ""),
+        tripIds: Array.isArray(r.tripIds) ? r.tripIds.map(String) : [], created: r.created || 0, updatedAt: r.updatedAt || 0 });
+    });
+    indexJourneys();
+    // Trips deleted in the app: take them out of their journey.
+    for (const j of state.journeys.values()) {
+      const kept = j.tripIds.filter((id) => ids.has(id));
+      if (kept.length !== j.tripIds.length) { j.tripIds = kept; saveJourney(j).catch(() => {}); }
+    }
   } catch (e) {
     console.error(e);
     state.loadError = e && e.code === "permission-denied"
@@ -248,6 +271,7 @@ function allTrips() {
 }
 
 function renderList() {
+  clearMap();
   const trips = allTrips();
   const counts = {};
   for (const t of trips) counts[t.kind] = (counts[t.kind] || 0) + 1;
@@ -287,6 +311,7 @@ function renderList() {
       <b>No trips yet.</b><br>Trips you record in the AeroGPS app appear here once the app has backed them up
       (sign in on the Profile tab with this same account).</div>`;
   $("refresh").hidden = !state.user;
+  $("tabs-list").innerHTML = state.user ? tabsHTML("trips") : '<h1 class="only">Opened files</h1>';
   show("list");
 }
 
@@ -303,6 +328,7 @@ function tripCard(t) {
   else if (s.maxSpeed > 0) facts.push(`⏱ ${M.speedShort(s.maxSpeed, t.kind)}`);
   if (t.tripNotes.length) facts.push(`📝 ${t.tripNotes.length}`);
   if (state.shared.has(t.docId)) facts.push("🔗 Shared");
+  const jr = t.owner && state.journeys.get(state.tripJourney.get(t.docId));
   return `<a class="card trip" href="#/trip/${encodeURIComponent(t.key)}" style="--k:${k.color}">
     <div class="kicon" title="${esc(k.name)}">${k.emoji}</div>
     <div class="body">
@@ -310,7 +336,7 @@ function tripCard(t) {
         ${fl && t.flightNumber ? `<span class="fn">${esc(t.flightNumber.toUpperCase())}</span>` : ""}
         <span class="date">${t.isRecording ? '<span class="rec">● REC</span> ' : ""}${esc(M.dateText(M.tripDate(t)))}</span></div>
       ${sub ? `<div class="sub">${esc(sub)}</div>` : ""}
-      <div class="facts">${facts.map((f) => `<span>${esc(f)}</span>`).join("")}</div>
+      <div class="facts">${facts.map((f) => `<span>${esc(f)}</span>`).join("")}${jr ? `<span class="jtag">🧭 ${esc(jr.name)}</span>` : ""}</div>
     </div></a>`;
 }
 
@@ -318,13 +344,19 @@ function tripCard(t) {
 
 let map = null, hoverMarker = null, currentTrip = null;
 
+function clearMap() {
+  if (map) { map.remove(); map = null; hoverMarker = null; }
+  for (const id of ["view-detail", "view-journey"]) $(id).innerHTML = "";
+  currentTrip = null;
+}
+
 function findTrip(id) {
   const pub = [...state.public.values()].find((t) => t && t.key === id);
   return pub || allTrips().find((t) => t.key === id);
 }
 
 function renderDetail(id) {
-  if (map) { map.remove(); map = null; hoverMarker = null; }
+  clearMap();
   const t = findTrip(id);
   if (!t) {
     if (state.user && !state.loaded && !state.loadError) return loading("Loading your trips…");
@@ -365,6 +397,7 @@ function renderDetail(id) {
       </div>
       <div class="side">
         <section class="card">${routeHTML(t)}</section>
+        ${canShare ? `<section class="card" id="jsec">${journeySectionHTML(t)}</section>` : ""}
         <section class="card"><h2>Statistics</h2>${statsHTML(t)}</section>
         ${notesHTML(t)}
         ${detailsHTML(t)}
@@ -374,6 +407,7 @@ function renderDetail(id) {
   document.title = `${M.title(t)} – AeroGPS`;
 
   $("gpx").onclick = () => downloadGPX(t);
+  if (canShare) wireJourneySection(t);
   if (canShare) {
     $("share").onclick = () => { state.shareOpen = !state.shareOpen; $("sharebox").hidden = !state.shareOpen; };
     wireShareBox(t);
@@ -476,6 +510,387 @@ function detailsHTML(t) {
   return `<section class="card"><h2>Details</h2>
     ${row("Flight", dash(t.flightNumber))}${row("Airline", dash(t.airline))}${row("Aircraft", dash(t.aircraft))}${row("Seat", dash(t.seat))}
     ${t.notes ? `<div class="comment">${esc(t.notes)}</div>` : ""}</section>`;
+}
+
+// ---------- Journeys ----------
+
+function tabsHTML(active) {
+  return `<nav class="tabs"><a href="#/" class="${active === "trips" ? "on" : ""}">Trips</a>` +
+    `<a href="#/journeys" class="${active === "journeys" ? "on" : ""}">Journeys</a></nav>`;
+}
+
+function indexJourneys() {
+  state.tripJourney = new Map();
+  for (const j of state.journeys.values()) for (const id of j.tripIds) state.tripJourney.set(id, j.id);
+}
+
+const nowSec = () => Math.floor(Date.now() / 1000);
+const tripByDoc = (id) => state.trips.find((t) => t.docId === id);
+const tripStart = (t) => M.tripDate(t);
+const tripEnd = (t) => t.stats.lastFix || M.tripDate(t);
+
+function journeyTrips(j) {
+  return j.tripIds.map(tripByDoc).filter(Boolean).sort((a, b) => tripStart(a) - tripStart(b));
+}
+
+async function saveJourney(j) {
+  const { db, fs } = state.fb;
+  j.updatedAt = nowSec();
+  await fs.setDoc(fs.doc(db, "users", state.user.uid, "journeys", j.id),
+    { name: j.name, comment: j.comment, tripIds: j.tripIds, created: j.created, updatedAt: j.updatedAt });
+}
+
+async function createJourney(name, comment = "", tripIds = []) {
+  const j = { id: randomId(), name: name.trim() || "Journey", comment: comment.trim(), tripIds: [], created: nowSec(), updatedAt: 0 };
+  if (tripIds.length) { state.journeys.set(j.id, j); await addTrips(j, tripIds); }
+  else { await saveJourney(j); state.journeys.set(j.id, j); }
+  indexJourneys();
+  return j;
+}
+
+/** Adds trips to j, taking them out of any other journey (a trip belongs to one journey). */
+async function addTrips(j, ids) {
+  const { db, fs } = state.fb, uid = state.user.uid, b = fs.writeBatch(db), t = nowSec();
+  const changed = new Set([j]);
+  for (const id of ids) {
+    const other = state.journeys.get(state.tripJourney.get(id));
+    if (other && other !== j) { other.tripIds = other.tripIds.filter((x) => x !== id); changed.add(other); }
+    if (!j.tripIds.includes(id)) j.tripIds.push(id);
+  }
+  for (const x of changed) {
+    x.updatedAt = t;
+    b.set(fs.doc(db, "users", uid, "journeys", x.id),
+      { name: x.name, comment: x.comment, tripIds: x.tripIds, created: x.created, updatedAt: t });
+  }
+  await b.commit();
+  indexJourneys();
+}
+
+async function removeTrip(j, id) {
+  j.tripIds = j.tripIds.filter((x) => x !== id);
+  await saveJourney(j);
+  indexJourneys();
+}
+
+async function deleteJourney(j) {
+  const { db, fs } = state.fb;
+  await fs.deleteDoc(fs.doc(db, "users", state.user.uid, "journeys", j.id));
+  state.journeys.delete(j.id);
+  indexJourneys();
+}
+
+function dayCount(a, b) {
+  const d = (x) => Date.UTC(x.getFullYear(), x.getMonth(), x.getDate());
+  return Math.round((d(b) - d(a)) / 86400000) + 1;
+}
+function spanText(a, b) {
+  try { return new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric" }).formatRange(a, b); }
+  catch { return `${M.dateText(a)} – ${M.dateText(b)}`; }
+}
+function longDuration(s) {
+  if (s < 86400) return M.duration(s);
+  const d = Math.floor(s / 86400), h = Math.round((s % 86400) / 3600);
+  return `${d} day${d > 1 ? "s" : ""}${h ? ` ${h}h` : ""}`;
+}
+const regionName = (() => {
+  let dn = null;
+  try { dn = new Intl.DisplayNames(undefined, { type: "region" }); } catch { /* old browser */ }
+  return (c) => { try { return (dn && dn.of(c)) || c; } catch { return c; } };
+})();
+
+function journeyStats(trips) {
+  const st = { count: trips.length, distance: 0, time: 0, byKind: {}, maxAlt: null, maxSpd: null, longest: null,
+               start: null, end: null, countries: [], notes: [] };
+  const countries = new Set();
+  for (const t of trips) {
+    const s = t.stats, time = M.travelTime(t) ?? s.duration ?? 0;
+    st.distance += s.distance || 0; st.time += time;
+    const k = (st.byKind[t.kind] = st.byKind[t.kind] || { count: 0, distance: 0, time: 0 });
+    k.count++; k.distance += s.distance || 0; k.time += time;
+    if (s.maxAltitude != null && (!st.maxAlt || s.maxAltitude > st.maxAlt.v)) st.maxAlt = { v: s.maxAltitude, t };
+    if (s.maxSpeed > 0 && (!st.maxSpd || s.maxSpeed > st.maxSpd.v)) st.maxSpd = { v: s.maxSpeed, t };
+    if (s.distance > 0 && (!st.longest || s.distance > st.longest.stats.distance)) st.longest = t;
+    if (!st.start || tripStart(t) < st.start) st.start = tripStart(t);
+    if (!st.end || tripEnd(t) > st.end) st.end = tripEnd(t);
+    for (const a of [M.fromAirport(t), M.toAirport(t)]) if (a && a.country) countries.add(a.country);
+    st.notes.push(...t.tripNotes);
+  }
+  st.countries = [...countries].map(regionName).sort();
+  return st;
+}
+
+function placeOf(t, end) {
+  const a = end ? M.toAirport(t) : M.fromAirport(t);
+  if (a) return a.city || a.name;
+  return end ? t.to : t.from;
+}
+
+// --- Journeys list ---
+
+function renderJourneys() {
+  clearMap();
+  const list = [...state.journeys.values()].map((j) => ({ j, trips: journeyTrips(j) }))
+    .sort((a, b) => ((b.trips[0] ? tripStart(b.trips[0]) / 1000 : b.j.created) - (a.trips[0] ? tripStart(a.trips[0]) / 1000 : a.j.created)));
+  const v = $("view-journeys");
+  v.innerHTML = `
+    <div class="listhead">${tabsHTML("journeys")}
+      <div class="tools"><button class="primary" id="jnew">＋ New journey</button></div></div>
+    <div class="card formcard" id="jform" ${state.newJourney ? "" : "hidden"}>
+      <h2>New journey</h2>
+      <label class="field">Name<input id="jname" maxlength="80" placeholder="e.g. Turkey & Norway, November 2026"></label>
+      <label class="field">Comment (optional)<textarea id="jcomment" maxlength="2000"></textarea></label>
+      <div class="formacts"><button class="primary" id="jcreate">Create</button><button class="linkbtn" id="jcancel">Cancel</button></div>
+      <div class="error" id="jerr" hidden></div>
+    </div>
+    <div class="trips">${list.length ? list.map(journeyCard).join("") : `<div class="card empty">
+      <b>No journeys yet.</b><br>A journey groups several trips – the flights, drives and train rides of one holiday or business trip –
+      and adds up their statistics. Create one, then add trips to it.</div>`}</div>`;
+  show("journeys");
+  document.title = "Journeys – AeroGPS";
+  $("jnew").onclick = () => { state.newJourney = true; $("jform").hidden = false; $("jname").focus(); };
+  $("jcancel").onclick = () => { state.newJourney = false; $("jform").hidden = true; };
+  $("jcreate").onclick = async () => {
+    const b = $("jcreate"); b.disabled = true;
+    try {
+      const j = await createJourney($("jname").value, $("jcomment").value);
+      state.newJourney = false;
+      state.openAddFor = j.id;            // open "Add trips" on the new journey's page
+      location.hash = `#/journey/${j.id}`;
+    } catch (e) { console.error(e); b.disabled = false; $("jerr").hidden = false; $("jerr").textContent = "Couldn't create the journey. Try again."; }
+  };
+  $("jname").onkeydown = (e) => { if (e.key === "Enter") $("jcreate").click(); };
+}
+
+function journeyCard({ j, trips }) {
+  const st = journeyStats(trips);
+  const kinds = M.KIND_ORDER.filter((k) => st.byKind[k]).map((k) => `${M.KINDS[k].emoji} ${st.byKind[k].count}`).join("  ");
+  const when = st.start ? `${spanText(st.start, st.end)} · ${dayCount(st.start, st.end)} days` : "No trips yet";
+  const facts = trips.length ? [`${trips.length} trip${trips.length > 1 ? "s" : ""}`, `↔ ${M.group(st.distance / 1000)} km`, `🕑 ${M.duration(st.time)}`] : [];
+  return `<a class="card trip journey" href="#/journey/${esc(j.id)}">
+    <div class="kicon jicon">🧭</div>
+    <div class="body">
+      <div class="top"><span class="route">${esc(j.name)}</span><span class="date">${esc(when)}</span></div>
+      ${kinds ? `<div class="kinds">${esc(kinds)}</div>` : ""}
+      <div class="facts">${facts.map((f) => `<span>${esc(f)}</span>`).join("")}</div>
+    </div></a>`;
+}
+
+// --- One journey ---
+
+function renderJourney(id) {
+  clearMap();
+  const j = state.journeys.get(id);
+  if (!j) return message(`<h1>Journey not found</h1><p>It may have been deleted.</p><a class="primary" href="#/journeys" style="text-decoration:none">Journeys</a>`);
+  if (state.openAddFor === id) { state.jPanel = "add"; state.openAddFor = null; }
+  const trips = journeyTrips(j), st = journeyStats(trips);
+  const v = $("view-journey");
+  const tile = (val, l) => `<div class="card tile"><div class="v">${esc(val)}</div><div class="l">${esc(l)}</div></div>`;
+  const unitKind = (x) => (x ? x.t.kind : "car");
+
+  // Timeline with stays in between.
+  let tl = "";
+  trips.forEach((t, i) => {
+    if (i) {
+      const prev = trips[i - 1], gap = (tripStart(t) - tripEnd(prev)) / 1000;
+      if (gap >= 3 * 3600) {
+        const place = placeOf(prev, true) || placeOf(t, false);
+        tl += `<div class="stay">🛏 ${esc(longDuration(gap))}${place ? ` in ${esc(place)}` : ""}</div>`;
+      }
+    }
+    const k = M.KINDS[t.kind], fl = M.isFlight(t);
+    const meta = [M.dateTimeText(tripStart(t)), M.duration(M.travelTime(t) ?? t.stats.duration)];
+    if (t.stats.distance > 0) meta.push(`${M.group(t.stats.distance / 1000)} km`);
+    tl += `<div class="leg" style="--k:${k.color}"><div class="kicon">${k.emoji}</div>
+      <a class="lt" href="#/trip/${encodeURIComponent(t.key)}"><div class="lr${fl ? " mono" : ""}">${esc(M.title(t))}</div>
+        <div class="lm">${esc(meta.join(" · "))}</div></a>
+      <button class="rm" data-rm="${esc(t.docId)}" title="Remove from journey" aria-label="Remove from journey">✕</button></div>`;
+  });
+
+  const byKind = M.KIND_ORDER.filter((k) => st.byKind[k]).map((k) => {
+    const b = st.byKind[k];
+    return row(`${M.KINDS[k].emoji} ${b.count} ${b.count > 1 ? M.KINDS[k].plural.toLowerCase() : M.KINDS[k].untitled.toLowerCase()}`,
+      `${M.group(b.distance / 1000)} km · ${M.duration(b.time)}`);
+  }).join("");
+  const c = M.noteCosts(st.notes), costs = [];
+  if (Object.keys(c.fuel).length) costs.push(row("Fuel", M.sumsText(c.fuel)));
+  for (const u of Object.keys(c.fuelAmount).sort()) costs.push(row(u === "kWh" ? "Energy" : "Fuel amount", `${M.decimal(c.fuelAmount[u])} ${u}`));
+  if (Object.keys(c.food).length) costs.push(row("Food", M.sumsText(c.food)));
+  if (Object.keys(c.fuel).length && Object.keys(c.food).length) costs.push(row("Total", M.sumsText(c.total)));
+
+  v.innerHTML = `
+    <a class="back" href="#/journeys">‹ Journeys</a>
+    <div class="dhead">
+      <div class="kicon jicon">🧭</div>
+      <div><h1>${esc(j.name)}</h1>
+        <div class="when">${st.start ? esc(`${spanText(st.start, st.end)} · ${dayCount(st.start, st.end)} days`) : "No trips yet"}</div></div>
+      <div class="actions"><button class="linkbtn" id="jedit">✎ Edit</button><button class="primary" id="jadd">＋ Add trips</button></div>
+    </div>
+    ${j.comment ? `<div class="jcomment">${esc(j.comment)}</div>` : ""}
+    <div class="card formcard" id="jpedit" ${state.jPanel === "edit" ? "" : "hidden"}>
+      <h2>Edit journey</h2>
+      <label class="field">Name<input id="jename" maxlength="80" value="${esc(j.name)}"></label>
+      <label class="field">Comment (optional)<textarea id="jecomment" maxlength="2000">${esc(j.comment)}</textarea></label>
+      <div class="formacts"><button class="primary" id="jesave">Save</button><button class="linkbtn" id="jecancel">Cancel</button>
+        <button class="danger" id="jedel">Delete journey</button></div>
+      <div class="error" id="jeerr" hidden></div>
+    </div>
+    <div class="card formcard" id="jpadd" ${state.jPanel === "add" ? "" : "hidden"}>${addPanelHTML(j)}</div>
+    ${trips.length ? `
+    <div class="tiles">${tile(String(trips.length), trips.length > 1 ? "Trips" : "Trip")}${tile(`${M.group(st.distance / 1000)} km`, "Distance")}
+      ${tile(M.duration(st.time), "Time travelling")}${tile(`${dayCount(st.start, st.end)}`, "Days")}</div>
+    <div class="grid">
+      <div>
+        <div class="card mapcard"><div id="jmap" class="map"></div></div>
+        <div class="card tl"><h2>Trips</h2>${tl}</div>
+      </div>
+      <div class="side">
+        <section class="card"><h2>By type</h2>${byKind}</section>
+        <section class="card"><h2>Records</h2>
+          ${row(M.isFlight(st.maxAlt?.t || {}) ? "Highest altitude" : "Max altitude", st.maxAlt ? M.altitude(st.maxAlt.v, unitKind(st.maxAlt)) : "—")}
+          ${row("Top speed", st.maxSpd ? M.speed(st.maxSpd.v, unitKind(st.maxSpd)) : "—")}
+          ${row("Longest trip", st.longest ? `${M.route(st.longest)} · ${M.group(st.longest.stats.distance / 1000)} km` : "—")}
+          ${row("Start", M.dateTimeText(st.start))}${row("End", M.dateTimeText(st.end))}</section>
+        ${st.countries.length ? `<section class="card"><h2>Countries (by airports)</h2><div class="comment" style="margin:0">${esc(st.countries.join(", "))}</div></section>` : ""}
+        ${costs.length ? `<section class="card"><h2>Costs</h2>${costs.join("")}</section>` : ""}
+      </div>
+    </div>` : `<div class="card empty">This journey has no trips yet. Use <b>Add trips</b> to pick them from your list.</div>`}`;
+  show("journey");
+  document.title = `${j.name} – AeroGPS`;
+
+  const toggle = (p) => { state.jPanel = state.jPanel === p ? null : p; $("jpedit").hidden = state.jPanel !== "edit"; $("jpadd").hidden = state.jPanel !== "add"; };
+  $("jedit").onclick = () => toggle("edit");
+  $("jadd").onclick = () => toggle("add");
+  $("jecancel").onclick = () => toggle("edit");
+  const fail = (id, e) => { console.error(e); $(id).hidden = false; $(id).textContent = "That didn't work. Check your connection and try again."; };
+  $("jesave").onclick = async () => {
+    const old = { name: j.name, comment: j.comment };
+    j.name = $("jename").value.trim() || "Journey"; j.comment = $("jecomment").value.trim();
+    try { await saveJourney(j); state.jPanel = null; render(); } catch (e) { Object.assign(j, old); fail("jeerr", e); }
+  };
+  $("jedel").onclick = async () => {
+    if (!window.confirm(`Delete the journey “${j.name}”? Its trips are kept.`)) return;
+    try { await deleteJourney(j); location.hash = "#/journeys"; } catch (e) { fail("jeerr", e); }
+  };
+  wireAddPanel(j);
+  for (const b of v.querySelectorAll("[data-rm]")) b.onclick = async () => {
+    b.disabled = true;
+    try { await removeTrip(j, b.dataset.rm); render(); } catch (e) { b.disabled = false; console.error(e); window.alert("Couldn't remove the trip. Try again."); }
+  };
+  if (trips.length) drawJourneyMap(trips);
+}
+
+function addPanelHTML(j) {
+  const cands = state.trips.filter((t) => !j.tripIds.includes(t.docId))
+    .sort((a, b) => tripStart(b) - tripStart(a));
+  if (!cands.length) return `<h2>Add trips</h2><p class="small">All your trips are already in this journey.</p>`;
+  return `<h2>Add trips</h2>
+    <div class="pick">${cands.map((t) => {
+      const other = state.journeys.get(state.tripJourney.get(t.docId));
+      return `<label><input type="checkbox" value="${esc(t.docId)}"> <span>${M.KINDS[t.kind].emoji} ${esc(M.title(t))}
+        ${other ? `<span class="mv">· moves from “${esc(other.name)}”</span>` : ""}</span>
+        <span class="pd">${esc(M.dateText(tripStart(t)))}</span></label>`;
+    }).join("")}</div>
+    <div class="formacts"><button class="primary" id="jaddgo" disabled>Add selected</button><button class="linkbtn" id="jaddx">Close</button></div>
+    <div class="error" id="jaerr" hidden></div>`;
+}
+
+function wireAddPanel(j) {
+  const box = $("jpadd");
+  const go = $("jaddgo"), boxes = [...box.querySelectorAll("input[type=checkbox]")];
+  const x = $("jaddx");
+  if (x) x.onclick = () => { state.jPanel = null; box.hidden = true; };
+  if (!go) return;
+  const upd = () => { const n = boxes.filter((b) => b.checked).length; go.disabled = !n; go.textContent = n ? `Add ${n} trip${n > 1 ? "s" : ""}` : "Add selected"; };
+  boxes.forEach((b) => (b.onchange = upd));
+  go.onclick = async () => {
+    go.disabled = true;
+    try { await addTrips(j, boxes.filter((b) => b.checked).map((b) => b.value)); state.jPanel = null; render(); }
+    catch (e) { console.error(e); upd(); $("jaerr").hidden = false; $("jaerr").textContent = "Couldn't add the trips. Try again."; }
+  };
+}
+
+function drawJourneyMap(trips) {
+  map = L.map("jmap", { preferCanvas: true, worldCopyJump: true, zoomSnap: 0.25 });
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  }).addTo(map);
+  const myMap = map, bounds = L.latLngBounds([]);
+  const fit = () => { if (bounds.isValid()) myMap.fitBounds(bounds, { padding: [30, 30], maxZoom: 12, animate: false }); };
+  const seen = new Set();
+  for (const t of trips) {
+    for (const ap of [M.fromAirport(t), M.toAirport(t)]) {
+      if (!ap) continue;
+      bounds.extend([ap.lat, ap.lon]);
+      if (seen.has(ap.iata)) continue;
+      seen.add(ap.iata);
+      L.marker([ap.lat, ap.lon], { icon: L.divIcon({ className: "", html: `<div class="aplabel">${esc(ap.iata)}</div>`, iconSize: [40, 18], iconAnchor: [20, -6] }), zIndexOffset: 500 })
+        .bindPopup(`<b>${esc(ap.iata)}</b> ${esc(ap.name)}<br>${esc([ap.city, ap.country].filter(Boolean).join(", "))}`).addTo(myMap);
+    }
+    if (t.stats.startLat != null) bounds.extend([t.stats.startLat, t.stats.startLon]);
+  }
+  if (bounds.isValid()) fit(); else myMap.setView([30, 10], 2);
+  for (const t of trips) {
+    if (!t.stats.pointCount) continue;
+    loadPoints(t).then((pts) => {
+      if (map !== myMap || !pts.length) return;
+      const step = Math.max(1, Math.floor(pts.length / 3000));
+      const segs = [];
+      let seg = [], q = null;
+      for (let i = 0; i < pts.length; i += step) {
+        const p = pts[i];
+        if (p.hAcc < 0 || p.hAcc > 1000) continue;
+        if (q && p.t - q.t > 900 && M.distance(q.lat, q.lon, p.lat, p.lon) > 20000) { segs.push(seg); seg = []; }
+        seg.push([p.lat, p.lon]); q = p;
+      }
+      if (seg.length) segs.push(seg);
+      const line = L.polyline(segs, { color: M.KINDS[t.kind].color, weight: 3, opacity: 0.9 })
+        .bindTooltip(`${M.KINDS[t.kind].emoji} ${M.title(t)}`, { sticky: true })
+        .on("click", () => { location.hash = `#/trip/${encodeURIComponent(t.key)}`; })
+        .addTo(myMap);
+      bounds.extend(line.getBounds());
+      fit();
+    }).catch((e) => console.warn("Track", t.id, e));
+  }
+}
+
+// --- Journey on the trip page ---
+
+function journeySectionHTML(t) {
+  const j = state.journeys.get(state.tripJourney.get(t.docId));
+  if (j) return `<h2>Journey</h2><div class="place"><span class="pv"><a href="#/journey/${esc(j.id)}">🧭 ${esc(j.name)}</a></span>
+    <button class="danger" id="jout">Remove</button></div>`;
+  const opts = [...state.journeys.values()].sort((a, b) => b.created - a.created)
+    .map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
+  return `<h2>Journey</h2>
+    <select class="sel" id="jsel"><option value="">Add to a journey…</option>${opts}<option value="+">＋ New journey…</option></select>
+    <div class="inline" id="jnewrow" hidden><input id="jnewname" maxlength="80" placeholder="Journey name"><button class="primary" id="jnewgo">Create</button></div>
+    <div class="error" id="jserr" hidden></div>`;
+}
+
+function wireJourneySection(t) {
+  const sec = $("jsec");
+  const redraw = () => { sec.innerHTML = journeySectionHTML(t); wireJourneySection(t); };
+  const fail = (e) => { console.error(e); const el = $("jserr"); if (el) { el.hidden = false; el.textContent = "That didn't work. Try again."; } };
+  const out = $("jout");
+  if (out) out.onclick = async () => {
+    out.disabled = true;
+    try { await removeTrip(state.journeys.get(state.tripJourney.get(t.docId)), t.docId); redraw(); } catch (e) { out.disabled = false; fail(e); }
+  };
+  const sel = $("jsel");
+  if (!sel) return;
+  sel.onchange = async () => {
+    if (sel.value === "+") { $("jnewrow").hidden = false; $("jnewname").focus(); return; }
+    $("jnewrow").hidden = true;
+    const j = state.journeys.get(sel.value);
+    if (!j) return;
+    sel.disabled = true;
+    try { await addTrips(j, [t.docId]); redraw(); } catch (e) { sel.disabled = false; fail(e); }
+  };
+  $("jnewgo").onclick = async () => {
+    const b = $("jnewgo"); b.disabled = true;
+    try { await createJourney($("jnewname").value, "", [t.docId]); redraw(); } catch (e) { b.disabled = false; fail(e); }
+  };
+  $("jnewname").onkeydown = (e) => { if (e.key === "Enter") $("jnewgo").click(); };
 }
 
 // ---------- Sharing ----------

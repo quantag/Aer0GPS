@@ -128,7 +128,7 @@
   .primary:disabled { opacity: .55; cursor: default; }
   .grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 16px; align-items: start; }
   .mapcard { overflow: hidden; }
-  #map { height: 520px; background: var(--chip); }
+  #map, .map { height: 520px; background: var(--chip); }
   .chartcard { padding: 14px 16px 10px; margin-top: 16px; }
   .chartcard .ch { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
   .chartcard h2 { font-size: 15px; margin: 0; }
@@ -180,6 +180,49 @@
                      border: 1px solid var(--line); background: var(--bg); color: var(--text); }
   .shareacts { display: flex; gap: 16px; align-items: center; margin-top: 10px; font-size: 14px; }
   .danger { background: none; border: 0; color: var(--danger); cursor: pointer; padding: 0; font-size: 14px; }
+  /* Tabs */
+  .tabs { display: flex; gap: 4px; align-items: flex-end; }
+  .tabs a { font-size: 26px; font-weight: 700; color: var(--faint); text-decoration: none; padding: 0 10px 2px; border-bottom: 3px solid transparent; }
+  .tabs a:first-child { padding-left: 0; }
+  .tabs a.on { color: var(--text); border-bottom-color: var(--accent); }
+  .tabs a:hover { color: var(--text); }
+  .listhead h1.only { margin: 0; font-size: 28px; }
+
+  /* Journeys */
+  .jtag { color: var(--accent); }
+  .jicon { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .journey .kinds { color: var(--muted); font-size: 14px; }
+  .formcard { padding: 16px 18px; margin-bottom: 16px; }
+  .formcard h2 { font-size: 16px; margin: 0 0 10px; }
+  .field { display: block; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
+  .field input, .field textarea, select.sel {
+    display: block; width: 100%; margin-top: 4px; font: 15px inherit; font-family: inherit; padding: 9px 11px; border-radius: 9px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--text);
+  }
+  .field textarea { min-height: 70px; resize: vertical; }
+  .formacts { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .formacts .danger { margin-left: auto; }
+  .pick { max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; margin: 4px 0 12px; }
+  .pick label { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line); cursor: pointer; font-size: 14px; }
+  .pick label:first-child { border-top: 0; }
+  .pick label:hover { background: var(--chip); }
+  .pick .pd { margin-left: auto; color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .pick .mv { color: var(--faint); font-size: 12px; }
+  .tl { padding: 6px 16px 10px; margin-top: 16px; }
+  .tl h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 8px 0; font-weight: 600; }
+  .leg { display: flex; gap: 12px; align-items: center; padding: 9px 0; border-top: 1px solid var(--line); }
+  .leg .kicon { width: 34px; height: 34px; font-size: 17px; border-radius: 9px; }
+  .leg a.lt { flex: 1; min-width: 0; color: inherit; text-decoration: none; }
+  .leg a.lt:hover .lr { color: var(--accent); }
+  .leg .lr { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .leg .lr.mono { font-family: var(--mono); }
+  .leg .lm { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .leg .rm { background: none; border: 0; color: var(--faint); cursor: pointer; font-size: 18px; padding: 2px 6px; border-radius: 6px; }
+  .leg .rm:hover { color: var(--danger); background: var(--chip); }
+  .stay { color: var(--muted); font-size: 13px; padding: 6px 0 6px 46px; border-top: 1px dashed var(--line); }
+  .jcomment { color: var(--muted); white-space: pre-wrap; margin: -8px 0 16px; font-size: 15px; }
+  .inline { display: flex; gap: 8px; margin-top: 8px; }
+  .inline input { flex: 1; min-width: 0; font: inherit; font-size: 14px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
   .badge { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--chip); color: var(--muted); }
 
   /* Map markers */
@@ -198,8 +241,9 @@
 
   @media (max-width: 900px) {
     .grid { grid-template-columns: 1fr; }
-    #map { height: 380px; }
+    #map, .map { height: 380px; }
     .tiles { grid-template-columns: repeat(2, 1fr); }
+    .tabs a { font-size: 22px; }
   }
   @media (max-width: 520px) {
     .user .who { display: none; }
@@ -245,7 +289,7 @@
 
   <div id="view-list" hidden>
     <div class="listhead">
-      <h1>My trips</h1>
+      <div id="tabs-list"></div>
       <div class="tools">
         <button class="linkbtn" id="refresh" title="Load trips again">↻ Refresh</button>
         <button class="linkbtn" data-open-file>Open GPX file…</button>
@@ -259,6 +303,8 @@
     <div class="trips" id="trips"></div>
   </div>
 
+  <div id="view-journeys" hidden></div>
+  <div id="view-journey" hidden></div>
   <div id="view-detail" hidden></div>
 
   <div id="view-message" hidden></div>
