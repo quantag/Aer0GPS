@@ -211,6 +211,7 @@ struct TripStats: Codable, Hashable {
 enum TripKind: String, Codable, CaseIterable, Identifiable {
     case airplane
     case car
+    case bus
     case train
     case bike
     case foot
@@ -222,6 +223,7 @@ enum TripKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .airplane: return "Airplane"
         case .car:      return "Car"
+        case .bus:      return "Bus"
         case .train:    return "Train"
         case .bike:     return "Bike"
         case .foot:     return "Walk"
@@ -234,6 +236,7 @@ enum TripKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .airplane: return "Flights"
         case .car:      return "Drives"
+        case .bus:      return "Bus rides"
         case .train:    return "Train rides"
         case .bike:     return "Bike rides"
         case .foot:     return "Walks"
@@ -245,6 +248,7 @@ enum TripKind: String, Codable, CaseIterable, Identifiable {
     var filterName: String {
         switch self {
         case .car:   return "Car"
+        case .bus:   return "Bus"
         case .train: return "Train"
         case .bike:  return "Bike"
         case .ship:  return "Ship"
@@ -257,6 +261,7 @@ enum TripKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .airplane: return "Flight"
         case .car:      return "Drive"
+        case .bus:      return "Bus ride"
         case .train:    return "Train ride"
         case .bike:     return "Bike ride"
         case .foot:     return "Walk"
@@ -268,6 +273,7 @@ enum TripKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .airplane: return "airplane"
         case .car:      return "car.fill"
+        case .bus:      return "bus.fill"
         case .train:    return "train.side.front.car"
         case .bike:     return "bicycle"
         case .foot:     return "figure.walk"
@@ -280,6 +286,7 @@ enum TripKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .airplane: return "Air time"
         case .car:      return "Driving time"
+        case .bus:      return "Travel time"
         case .train:    return "Travel time"
         case .bike:     return "Riding time"
         case .foot:     return "Walking time"
@@ -292,6 +299,7 @@ enum TripKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .airplane, .foot: return nil
         case .car:   return "Vehicle"
+        case .bus:   return "Bus"
         case .train: return "Train"
         case .bike:  return "Bike"
         case .ship:  return "Ship"
@@ -301,6 +309,7 @@ enum TripKind: String, Codable, CaseIterable, Identifiable {
     var vehiclePlaceholder: String {
         switch self {
         case .car:   return "Optional, e.g. Tesla Model Y"
+        case .bus:   return "Optional, e.g. FlixBus N123"
         case .train: return "Optional, e.g. ICE 597"
         case .bike:  return "Optional, e.g. gravel bike"
         case .ship:  return "Optional, e.g. Color Fantasy"
