@@ -183,6 +183,27 @@ export const VEHICLES = {
   },
 };
 
+// ---------- Layout ----------
+
+/**
+ * Safe area for TikTok / Reels / Shorts on phones: the 9:16 video is zoomed to fill taller
+ * screens (≈ 9 % cut off left and right), and the app's own controls cover the top (status bar,
+ * search), the right (like / comment buttons) and the bottom (caption, music). Cards and the
+ * route are kept inside the rest. Fractions of the video size.
+ */
+const SAFE = { top: 0.135, bottom: 0.25, left: 0.1, right: 0.1, rightButtons: 0.2 };
+const layout = (W, H) => {
+  const s = Math.min(W, H) / 440;                                 // UI scale (1 at 440 px wide)
+  const L = { s, top: H * SAFE.top, bottom: H * SAFE.bottom, left: W * SAFE.left, right: W * SAFE.right,
+              rightButtons: W * SAFE.rightButtons };
+  L.topCardH = 64 * s; L.legCardH = 72 * s;
+  L.padTop = L.top + L.topCardH + 24 * s;                          // route stays clear of the cards
+  L.padBottom = L.bottom + L.legCardH + 22 * s;
+  L.padX = L.left + 18 * s;
+  L.padRight = L.rightButtons + 6 * s;
+  return L;
+};
+
 // ---------- Story ----------
 
 /**
@@ -228,14 +249,15 @@ export function buildStory(title, trips, opts = {}) {
     for (const ln of lines) for (const p of ln) { a = [Math.min(a[0], p[0]), Math.min(a[1], p[1])]; b = [Math.max(b[0], p[0]), Math.max(b[1], p[1])]; }
     return [a, b];
   };
-  const camFor = ([a, b], W, H, padTop, padBottom) => {
-    const pad = W * 0.12;
+  const camFor = ([a, b], W, H) => {
+    const L = layout(W, H);
     const dx = Math.max(b[0] - a[0], 1e-6), dy = Math.max(b[1] - a[1], 1e-6);
-    const z = Math.log2(Math.min((W - 2 * pad) / (dx * TILE), (H - padTop - padBottom) / (dy * TILE)));
+    const z = Math.log2(Math.min((W - L.padX - L.padRight) / (dx * TILE), (H - L.padTop - L.padBottom) / (dy * TILE)));
     const cz = clamp(z, 2, 15);
-    // Centre shifted so the route sits between the top and bottom cards.
-    const shift = (padTop - padBottom) / 2 / (TILE * 2 ** cz);
-    return { mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2 - shift, z: cz };
+    // Centre shifted so the route sits in the free area between the cards and the side controls.
+    const world = TILE * 2 ** cz;
+    const shiftY = (L.padTop - L.padBottom) / 2 / world, shiftX = (L.padX - L.padRight) / 2 / world;
+    return { mx: (a[0] + b[0]) / 2 - shiftX, my: (a[1] + b[1]) / 2 - shiftY, z: cz };
   };
   const allBounds = bounds(legs.map((l) => l.line));
 
@@ -279,10 +301,8 @@ export function buildStory(title, trips, opts = {}) {
   };
 
   function cameraAt(W, H, t) {
-    const s = Math.min(W, H) / 400;
-    const top = 92 * s, bottom = 130 * s;
-    const camAll = camFor(allBounds, W, H, top, bottom);
-    const legCam = (i) => camFor(bounds([legs[i].line]), W, H, top, bottom);
+    const camAll = camFor(allBounds, W, H);
+    const legCam = (i) => camFor(bounds([legs[i].line]), W, H);
     const seg = seq.find((x) => t < x.end) || seq.at(-1);
     const u = clamp((t - seg.start) / (seg.end - seg.start), 0, 1);
     let cam = camAll;
@@ -299,7 +319,7 @@ export function buildStory(title, trips, opts = {}) {
   }
 
   function render(ctx, W, H, t, tiles) {
-    const s = Math.min(W, H) / 400;                           // UI scale (1 at 400 px wide)
+    const L = layout(W, H), s = L.s;
     const seg = seq.find((x) => t < x.end) || seq.at(-1);
     const u = clamp((t - seg.start) / (seg.end - seg.start), 0, 1);
     const cam = cameraAt(W, H, t);
@@ -355,34 +375,37 @@ export function buildStory(title, trips, opts = {}) {
 
     // Cards
     const alpha = seg.type === "intro" ? 1 : 0.92;
-    card(ctx, 12 * s, 12 * s, W - 24 * s, 64 * s, s, alpha, (x, y) => {
-      text(ctx, title, x, y + 26 * s, 20 * s, "700", "#111d36", W - 48 * s);
+    const topW = W - L.left - L.right;
+    card(ctx, L.left, L.top, topW, L.topCardH, s, alpha, (x, y) => {
+      text(ctx, title, x, y + 27 * s, 19 * s, "700", "#111d36", topW - 32 * s);
       const sub = st.start ? `${M.dateText(st.start)} – ${M.dateText(st.end)} · ${days} day${days > 1 ? "s" : ""}` : "";
-      text(ctx, sub, x, y + 48 * s, 13 * s, "500", "#56627f", W - 48 * s);
+      text(ctx, sub, x, y + 49 * s, 12.5 * s, "500", "#56627f", topW - 32 * s);
     });
+    // Map credit, just under the top card (the bottom of the video is covered by captions).
+    ctx.textAlign = "right";
+    halo(ctx, ATTRIBUTION, W - L.right - 4 * s, L.top + L.topCardH + 15 * s, 9.5 * s, "rgba(17,29,54,.75)");
+    ctx.textAlign = "left";
     if (curLeg >= 0 && curLeg < legs.length) {
       const l = legs[curLeg], k = seg.type === "fly" ? easeOut(u) : 1;
-      card(ctx, 12 * s, H - 104 * s + (1 - k) * 30 * s, W - 24 * s, 76 * s, s, k, (x, y) => {
-        ctx.fillStyle = l.color; roundRect(ctx, x - 4 * s, y + 12 * s, 4 * s, 50 * s, 2 * s); ctx.fill();
-        text(ctx, l.label, x + 8 * s, y + 32 * s, 18 * s, "700", "#111d36", W - 64 * s);
-        text(ctx, `${l.sub}  ·  ${curLeg + 1}/${legs.length}`, x + 8 * s, y + 55 * s, 13 * s, "500", "#56627f", W - 64 * s);
+      const legW = W - L.left - L.rightButtons;
+      card(ctx, L.left, H - L.bottom - L.legCardH + (1 - k) * 30 * s, legW, L.legCardH, s, k, (x, y) => {
+        ctx.fillStyle = l.color; roundRect(ctx, x - 4 * s, y + 12 * s, 4 * s, L.legCardH - 24 * s, 2 * s); ctx.fill();
+        text(ctx, l.label, x + 8 * s, y + 31 * s, 17 * s, "700", "#111d36", legW - 40 * s);
+        text(ctx, `${l.sub}  ·  ${curLeg + 1}/${legs.length}`, x + 8 * s, y + 53 * s, 12.5 * s, "500", "#56627f", legW - 40 * s);
       });
     }
     if (seg.type === "intro") {
       const k = easeOut(clamp(u * 2, 0, 1));
-      centerCard(ctx, W, H, s, k, ["🧭", title, `${legs.length} trip${legs.length > 1 ? "s" : ""}`]);
+      centerCard(ctx, W, H, L, k, ["🧭", title, `${legs.length} trip${legs.length > 1 ? "s" : ""}`]);
     }
     if (seg.type === "outro") {
       const k = easeOut(clamp(u * 2.5, 0, 1));
-      centerCard(ctx, W, H, s, k, ["🧭", `${M.group(st.km)} km`,
+      centerCard(ctx, W, H, L, k, ["🧭", `${M.group(st.km)} km`,
         `${legs.length} trip${legs.length > 1 ? "s" : ""} · ${days} day${days > 1 ? "s" : ""}` +
         (st.countries.size ? ` · ${st.countries.size} countr${st.countries.size > 1 ? "ies" : "y"}` : "")]);
     }
-    // Brand + attribution
-    text(ctx, "AeroGPS · aerogps.site", 16 * s, H - 10 * s, 11 * s, "600", "rgba(17,29,54,.7)", W);
-    ctx.textAlign = "right";
-    text(ctx, ATTRIBUTION, W - 16 * s, H - 10 * s, 10 * s, "500", "rgba(17,29,54,.6)", W);
-    ctx.textAlign = "left";
+    // Brand, under the trip card (still in the free area).
+    halo(ctx, "AeroGPS · aerogps.site", L.left + 4 * s, H - L.bottom + 16 * s, 11 * s, "rgba(17,29,54,.85)", "700");
   }
 
   return { duration, render, cameraAt, seq, empty: !legs.length };
@@ -412,17 +435,31 @@ function card(ctx, x, y, w, h, s, alpha, body) {
   ctx.save(); ctx.globalAlpha = alpha; body(x + 16 * s, y); ctx.restore();
 }
 
-function centerCard(ctx, W, H, s, k, [icon, big, small]) {
+function halo(ctx, str, x, y, size, color, weight = "600") {
+  ctx.save();
+  ctx.font = `${weight} ${size}px ${FONT}`;
+  ctx.lineWidth = size * 0.35; ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineJoin = "round";
+  ctx.strokeText(str, x, y);
+  ctx.fillStyle = color; ctx.fillText(str, x, y);
+  ctx.restore();
+}
+
+function centerCard(ctx, W, H, L, k, [icon, big, small]) {
   if (k <= 0) return;
+  const s = L.s;
   ctx.save(); ctx.globalAlpha = k;
   ctx.fillStyle = "rgba(10,24,58,.35)"; ctx.fillRect(0, 0, W, H);
-  const w = Math.min(W - 48 * s, 320 * s), h = 150 * s, x = (W - w) / 2, y = H / 2 - h / 2 + (1 - k) * 20 * s;
+  // Centred in the free area (between the top and bottom controls, clear of the side crop).
+  const free = W - L.left - L.rightButtons;                       // clear of the like / comment buttons
+  const w = Math.min(free - 8 * s, 300 * s), h = 150 * s, x = L.left + (free - w) / 2, cx = x + w / 2;
+  const midY = (L.top + (H - L.bottom)) / 2;
+  const y = midY - h / 2 + (1 - k) * 20 * s;
   ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 24 * s;
   roundRect(ctx, x, y, w, h, 20 * s); ctx.fillStyle = "#ffffff"; ctx.fill(); ctx.shadowBlur = 0;
   ctx.textAlign = "center";
-  text(ctx, icon, W / 2, y + 44 * s, 30 * s, "400", "#111d36");
-  text(ctx, big, W / 2, y + 90 * s, 26 * s, "800", "#111d36", w - 32 * s);
-  text(ctx, small, W / 2, y + 120 * s, 14 * s, "500", "#56627f", w - 32 * s);
+  text(ctx, icon, cx, y + 44 * s, 30 * s, "400", "#111d36");
+  text(ctx, big, cx, y + 90 * s, 26 * s, "800", "#111d36", w - 32 * s);
+  text(ctx, small, cx, y + 120 * s, 14 * s, "500", "#56627f", w - 32 * s);
   ctx.textAlign = "left"; ctx.restore();
 }
 
