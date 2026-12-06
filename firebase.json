@@ -1,0 +1,29 @@
+{
+  "hosting": {
+    "public": "website",
+    "cleanUrls": true,
+    "trailingSlash": false,
+    "ignore": ["**/.*"],
+    "redirects": [
+      { "source": "/aerogps.html", "destination": "/", "type": 301 },
+      { "source": "/aerogps-support.html", "destination": "/support", "type": 301 },
+      { "source": "/aerogps-privacy.html", "destination": "/privacy", "type": 301 }
+    ],
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          { "key": "X-Content-Type-Options", "value": "nosniff" },
+          { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+        ]
+      },
+      {
+        "source": "/data/**",
+        "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }]
+      }
+    ]
+  },
+  "firestore": {
+    "rules": "firestore.rules"
+  }
+}
