@@ -308,6 +308,16 @@ Without signing in, Complete GPX files (or any GPX track) can be opened from dis
 are read in the browser and not uploaded. `js/model.js` is the web port of the trip
 model and formats; `data/airports.json` is generated from `AeroGPS/airports.tsv`.
 
+**Import from Google Maps** (Trips tab, signed in): paste a Google Maps directions link
+(`maps.app.goo.gl/…`), choose the type, date, departure time and (optionally) duration; the
+trip is created with a simulated GPS track in the app's format (`users/{uid}/trips`, chunks)
+and marked `imported`, so it syncs to the app and works in journeys and the animation.
+Car, bus, bike and walk follow the road route from OpenRouteService (per-step speeds,
+elevation); flights fly the great circle between the nearest airports (taxi, climb, cruise,
+descent); train and ship go in straight lines between the places. Link reading and routing
+run in the small Python service in [`server/`](server) behind `/api` (see its README); the
+Import button appears only when `/api/health` reports the service with routing.
+
 ### Website setup
 
 1. **Web app config** — the Firebase web app's `apiKey` and `appId` are in

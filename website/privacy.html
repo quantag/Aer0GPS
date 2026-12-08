@@ -133,6 +133,7 @@
       <li>signing in uses Firebase Authentication, which keeps your sign-in session in your browser's storage until you sign out;</li>
       <li>the Firebase code is loaded from Google (gstatic.com);</li>
       <li>trip maps are loaded from OpenStreetMap's map servers, which receive your IP address and the map area being shown;</li>
+      <li>if you import a trip from a Google Maps link, the link is sent to our server at aerogps.site, which opens it at Google to read the places, and sends the places' coordinates to <a href="https://openrouteservice.org">OpenRouteService</a> (HeiGIT gGmbH, Heidelberg, Germany) to calculate the route. Our server keeps no copy of the link or the route; the trip is then saved to your account like a recorded trip;</li>
       <li>a GPX file you open there without signing in is read in your browser only; it is not uploaded or stored.</li>
     </ul>
   </section>

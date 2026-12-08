@@ -1,0 +1,38 @@
+# AeroGPS import service
+
+Small Python (FastAPI) service behind `https://aerogps.site/api/`, used by the website's
+**Import from Google Maps**:
+
+- `POST /api/import/resolve` – expands a Google Maps short link (`maps.app.goo.gl/…`; only
+  Google hosts are contacted) and returns the places and travel mode of the directions.
+- `POST /api/import/route` – the route from [OpenRouteService](https://openrouteservice.org)
+  (geometry with elevation, distance, duration, per-step durations).
+- `GET /api/health`
+
+Requests need the Firebase ID token of a signed-in user; each user may make `RATE_LIMIT`
+requests per hour. The routing key stays on the server.
+
+## Install (Debian/Ubuntu with Apache)
+
+```sh
+# 1. Code and virtualenv
+sudo mkdir -p /opt/aerogps-api && sudo cp app.py requirements.txt /opt/aerogps-api/
+cd /opt/aerogps-api
+sudo python3 -m venv venv && sudo venv/bin/pip install -r requirements.txt
+
+# 2. Configuration: free key at https://openrouteservice.org/dev/#/signup
+sudo cp env.example .env && sudo nano .env && sudo chmod 600 .env && sudo chown www-data .env
+
+# 3. Service
+sudo cp aerogps-api.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now aerogps-api
+curl -s http://127.0.0.1:8085/api/health      # {"ok":true,"routing":true}
+
+# 4. Apache: add the lines of apache-aerogps-api.conf to the aerogps.site HTTPS VirtualHost
+sudo a2enmod proxy proxy_http && sudo systemctl reload apache2
+curl -s https://aerogps.site/api/health
+```
+
+Update: copy the new `app.py` to `/opt/aerogps-api/` and `sudo systemctl restart aerogps-api`.
+
+Local run: `ORS_API_KEY=… ALLOWED_ORIGINS=http://localhost:8000 uvicorn app:app --port 8085`.

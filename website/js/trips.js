@@ -5,6 +5,8 @@
 import * as M from "./model.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { openPlayer } from "./player.js";
+import { openImporter } from "./importer.js";
+import { API_BASE } from "./api-config.js";
 
 const SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
 const $ = (id) => document.getElementById(id);
@@ -322,6 +324,7 @@ function renderList() {
       <b>No trips yet.</b><br>Trips you record in the AeroGPS app appear here once the app has backed them up
       (sign in on the Profile tab with this same account).</div>`;
   $("refresh").hidden = !state.user;
+  $("importbtn").hidden = !state.user || !state.importAvailable;
   $("tabs-list").innerHTML = state.user ? tabsHTML("trips") : '<h1 class="only">Opened files</h1>';
   show("list");
 }
@@ -339,6 +342,7 @@ function tripCard(t) {
   else if (s.maxSpeed > 0) facts.push(`⏱ ${M.speedShort(s.maxSpeed, t.kind)}`);
   if (t.tripNotes.length) facts.push(`📝 ${t.tripNotes.length}`);
   if (state.shared.has(t.docId)) facts.push("🔗 Shared");
+  if (t.imported) facts.push("📥 Imported");
   const jr = t.owner && state.journeys.get(state.tripJourney.get(t.docId));
   return `<a class="card trip" href="#/trip/${encodeURIComponent(t.key)}" style="--k:${k.color}">
     <div class="kicon" title="${esc(k.name)}">${k.emoji}</div>
@@ -396,7 +400,8 @@ function renderDetail(id) {
         <h1 class="${fl ? "mono" : ""}">${esc(M.title(t))}</h1>
         <div class="when">${esc(k.name)} · ${esc(M.dateTimeText(M.tripDate(t)))}
           ${t.isRecording ? ' · <span class="rec">● Recording</span>' : ""}
-          ${t.fileName ? ` · <span class="badge">${esc(t.fileName)}</span>` : ""}</div>
+          ${t.fileName ? ` · <span class="badge">${esc(t.fileName)}</span>` : ""}
+          ${t.imported ? ' · <span class="imported" title="Created from a Google Maps route with a simulated GPS track">📥 Imported from Google Maps</span>' : ""}</div>
       </div>
       <div class="actions">
         ${canShare ? `<button class="linkbtn${shareId ? " on" : ""}" id="share">${shareId ? "🔗 Shared" : "🔗 Share"}</button>` : ""}
@@ -1356,7 +1361,28 @@ $("apple").onclick = () => signIn("apple");
 $("google").onclick = () => signIn("google");
 $("signout").onclick = () => { state.fb && state.fb.mod.signOut(state.fb.auth); location.hash = "#/"; };
 $("refresh").onclick = () => { state.points.clear(); loadTrips(); };
+$("importbtn").onclick = () => {
+  const box = $("importbox");
+  if (!box.hidden) return;
+  box.hidden = false;
+  openImporter(box, {
+    getToken: () => state.user.getIdToken(), uid: state.user.uid, db: state.fb.db, fs: state.fb.fs,
+    onCreated: ({ json, id, points }) => {
+      const t = M.parseTripJSON(json);
+      Object.assign(t, { docId: id, key: id, owner: state.user.uid, chunks: Math.ceil(points.length / 4000) });
+      state.trips.push(t);
+      state.trips.sort((a, b) => M.tripDate(b) - M.tripDate(a));
+      state.points.set(t.key, points);
+      location.hash = `#/trip/${encodeURIComponent(t.key)}`;
+    },
+  });
+};
 
+// Import from Google Maps needs the import service (server/app.py) behind /api.
+fetch(`${API_BASE}/health`).then((r) => (r.ok ? r.json() : null)).then((h) => {
+  state.importAvailable = !!(h && h.ok && h.routing);
+  if (state.user && !$("view-list").hidden) $("importbtn").hidden = !state.importAvailable;
+}).catch(() => {});
 fetch("data/airports.json").then((r) => r.json()).then((a) => { M.setAirports(a); render(); }).catch(() => {});
 render();
 initFirebase();

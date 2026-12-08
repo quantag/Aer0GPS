@@ -1,0 +1,20 @@
+# systemd unit for the AeroGPS import service.
+# Install: sudo cp aerogps-api.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#          sudo systemctl enable --now aerogps-api
+[Unit]
+Description=AeroGPS import service
+After=network-online.target
+
+[Service]
+User=www-data
+WorkingDirectory=/opt/aerogps-api
+EnvironmentFile=/opt/aerogps-api/.env
+ExecStart=/opt/aerogps-api/venv/bin/uvicorn app:app --host 127.0.0.1 --port 8085 --workers 2 --proxy-headers
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

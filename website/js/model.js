@@ -28,6 +28,17 @@ export function airport(code) {
   return a ? { iata: c, name: a[0], city: a[1], country: a[2], tz: a[3], lat: a[4], lon: a[5] } : null;
 }
 
+/** Nearest airport to a position, within maxKm, or null. */
+export function nearestAirport(lat, lon, maxKm = 60) {
+  let best = null, bd = maxKm * 1000;
+  for (const [code, a] of Object.entries(airports)) {
+    if (a[4] == null || Math.abs(a[4] - lat) > 1.5) continue;
+    const d = distance(lat, lon, a[4], a[5]);
+    if (d < bd) { bd = d; best = code; }
+  }
+  return best ? airport(best) : null;
+}
+
 // ---------- Trips ----------
 
 const date = (v) => (v == null || v === "" ? null : new Date(v));
@@ -76,7 +87,7 @@ function normalizeTrip(j) {
     from: str(j.from), to: str(j.to), flightNumber: str(j.flightNumber), airline: str(j.airline),
     aircraft: str(j.aircraft), seat: str(j.seat), vehicle: str(j.vehicle), notes: str(j.notes),
     tripNotes: (j.tripNotes || []).map(normalizeNote).sort((a, b) => a.date - b.date),
-    autoFrom: !!j.autoFrom, autoTo: !!j.autoTo, updatedAt: date(j.updatedAt),
+    autoFrom: !!j.autoFrom, autoTo: !!j.autoTo, updatedAt: date(j.updatedAt), imported: !!j.imported,
     isRecording: !!j.isRecording, stats: j.stats,
   };
   const s = t.stats;
@@ -313,6 +324,7 @@ export function makeCompleteGPX(t, pts) {
   if (t.updatedAt) tr += ` updated="${iso(t.updatedAt)}"`;
   if (t.autoFrom) tr += ' autoFrom="true"';
   if (t.autoTo) tr += ' autoTo="true"';
+  if (t.imported) tr += ' imported="true"';
   o.push(tr + ">\n");
   for (const [tag, v] of [["from", t.from], ["to", t.to], ["flightNumber", t.flightNumber], ["airline", t.airline],
     ["aircraft", t.aircraft], ["seat", t.seat], ["vehicle", t.vehicle], ["comment", t.notes]]) {
@@ -400,7 +412,7 @@ export function parseGPX(text, fallbackName = "") {
     const trip = normalizeTrip({
       id: agTrip.getAttribute("id"), kind: agTrip.getAttribute("kind"), created: agTrip.getAttribute("created"),
       updatedAt: agTrip.getAttribute("updated"), autoFrom: agTrip.getAttribute("autoFrom") === "true",
-      autoTo: agTrip.getAttribute("autoTo") === "true",
+      autoTo: agTrip.getAttribute("autoTo") === "true", imported: agTrip.getAttribute("imported") === "true",
       from: f("from"), to: f("to"), flightNumber: f("flightNumber"), airline: f("airline"), aircraft: f("aircraft"),
       seat: f("seat"), vehicle: f("vehicle"), notes: f("comment"), tripNotes: notes,
       stats: {
@@ -444,3 +456,77 @@ export function parseGPX(text, fallbackName = "") {
     points,
   };
 }
+
+// ---------- Statistics (same algorithm as TripStats.compute in the app, version 2) ----------
+
+export const MOVING_SPEED = { foot: 0.4, bike: 1.0 };   // m/s; everything else 1.5
+const AIRBORNE_SPEED = 35;
+
+/** Trip statistics as the app stores them (dates as Date). */
+export function computeStats(pts, kind) {
+  const movingSpeed = MOVING_SPEED[kind] ?? 1.5;
+  const s = { version: 2, pointCount: pts.length, startedAirborne: false, endedAirborne: false, distance: 0,
+              maxSpeed: 0, maxClimb: 0, maxDescent: 0, longestGap: 0 };
+  if (!pts.length) return s;
+  const D = (t) => new Date(t * 1000);
+  s.firstFix = D(pts[0].t); s.lastFix = D(pts.at(-1).t);
+  for (let i = 1; i < pts.length; i++) s.longestGap = Math.max(s.longestGap, pts[i].t - pts[i - 1].t);
+
+  const goodPos = (p) => p.hAcc >= 0 && p.hAcc <= 100, goodAlt = (p) => p.vAcc >= 0 && p.vAcc <= 50;
+  const good = pts.filter(goodPos);
+  if (good.length) { s.startLat = good[0].lat; s.startLon = good[0].lon; s.endLat = good.at(-1).lat; s.endLon = good.at(-1).lon; }
+  let prev = null, rejected = 0;
+  for (const p of good) {
+    if (!prev) { prev = p; continue; }
+    const d = distance(prev.lat, prev.lon, p.lat, p.lon), dt = p.t - prev.t;
+    if (dt > 0 && d / dt < 400) { s.distance += d; prev = p; rejected = 0; }
+    else if (++rejected >= 5) { prev = p; rejected = 0; }
+  }
+  for (const p of pts) if (p.spd >= 0 && p.spd < 400 && goodPos(p) && (p.spdAcc < 0 || p.spdAcc <= 5)) s.maxSpeed = Math.max(s.maxSpeed, p.spd);
+
+  const alts = pts.filter(goodAlt);
+  if (alts.length) {
+    s.maxAltitude = Math.max(...alts.map((p) => p.alt)); s.minAltitude = Math.min(...alts.map((p) => p.alt));
+    let ref = alts[0].alt, up = 0, down = 0;
+    for (const p of alts) { if (p.alt > ref + 10) { up += p.alt - ref; ref = p.alt; } else if (p.alt < ref - 10) { down += ref - p.alt; ref = p.alt; } }
+    s.ascent = up; s.descent = down;
+  }
+  let moving = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], dt = b.t - a.t;
+    if (dt > 0 && dt <= 30 && a.spd >= movingSpeed && b.spd >= movingSpeed) moving += dt;
+  }
+  s.movingTime = moving;
+  for (let i = 0, j = 0; i < alts.length; i++) {
+    if (j < i) j = i;
+    while (j < alts.length - 1 && alts[j].t - alts[i].t < 30) j++;
+    const dt = alts[j].t - alts[i].t;
+    if (dt < 30 || dt > 90) continue;
+    const rate = (alts[j].alt - alts[i].alt) / dt;
+    if (Math.abs(rate) >= 100) continue;
+    s.maxClimb = Math.max(s.maxClimb, rate); s.maxDescent = Math.max(s.maxDescent, -rate);
+  }
+  const sp = pts.filter((p) => p.spd >= 0), fast = (k) => sp[k].spd >= AIRBORNE_SPEED;
+  const sustained = (k, fwd) => {
+    let n = 0, f = 0;
+    for (let m = k; m >= 0 && m < sp.length && Math.abs(sp[m].t - sp[k].t) <= 120; m += fwd ? 1 : -1) { n++; if (fast(m)) f++; }
+    return f >= 0.75 * n;
+  };
+  let a = -1, b = -1;
+  for (let k = 0; k < sp.length; k++) if (fast(k) && sustained(k, true)) { a = k; break; }
+  for (let k = sp.length - 1; k >= 0; k--) if (fast(k) && sustained(k, false)) { b = k; break; }
+  if (a >= 0 && b >= 0 && a <= b) {
+    s.airborneStart = D(sp[a].t); s.airborneEnd = D(sp[b].t);
+    s.startedAirborne = a === 0; s.endedAirborne = b === sp.length - 1;
+    if (!s.startedAirborne) { s.takeoffLat = sp[a].lat; s.takeoffLon = sp[a].lon; }
+    if (!s.endedAirborne) { s.landingLat = sp[b].lat; s.landingLon = sp[b].lon; }
+  }
+  return s;
+}
+
+/** ISO 8601 without fractions, as the app's JSONEncoder writes dates. */
+export const isoSec = (d) => d.toISOString().replace(/\.\d{3}Z$/, "Z");
+
+/** A point as the app's CSV line: t,lat,lon,alt,hAcc,vAcc,spd,spdAcc,crs */
+export const pointLine = (p) => [p.t.toFixed(2), p.lat.toFixed(7), p.lon.toFixed(7), p.alt.toFixed(1), p.hAcc.toFixed(1),
+  p.vAcc.toFixed(1), p.spd.toFixed(2), p.spdAcc.toFixed(2), p.crs.toFixed(1)].join(",");
