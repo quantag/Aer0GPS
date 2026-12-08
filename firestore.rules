@@ -11,7 +11,7 @@ rules_version = '2';
 //   users/{uid}/publicTrips/{tripId}   {journeyId}   each trip of a shared journey
 // Anyone with the link (and so the unguessable shareId) can read that share document, and
 // through it only the shared trip, or the shared journey and its trips, with their point
-// chunks. Nothing can be listed. Stop sharing deletes these documents.
+// chunks and photo records. Nothing else can be listed. Stop sharing deletes these documents.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /users/{uid}/{document=**} {
@@ -27,6 +27,10 @@ service cloud.firestore {
       allow get: if isPublicTrip(uid, tripId);
     }
     match /users/{uid}/trips/{tripId}/chunks/{chunk} {
+      allow read: if isPublicTrip(uid, tripId);
+    }
+    // Photo records of a shared trip (the image files are on aerogps.site/photos/).
+    match /users/{uid}/trips/{tripId}/photos/{photoId} {
       allow read: if isPublicTrip(uid, tripId);
     }
     match /users/{uid}/journeys/{journeyId} {

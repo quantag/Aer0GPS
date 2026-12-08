@@ -8,6 +8,7 @@ import { openPlayer } from "./player.js?v=202612081735";
 import { openImporter } from "./importer.js?v=202612081735";
 import { API_BASE } from "./api-config.js?v=202612081735";
 import * as Edit from "./editor.js?v=202612081735";
+import * as Photos from "./photos.js?v=202612081735";
 
 const SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
 const $ = (id) => document.getElementById(id);
@@ -35,6 +36,7 @@ const state = {
   jPanel: null,        // open panel on the journey page: "edit" | "add" | null
   newJourney: false,   // the New journey form is open
   editOpen: false,     // the Edit panel is open on the trip page
+  photos: new Map(),   // trip key → photos (array) or a Promise while loading
   autoPlayed: new Set(), // shared journeys whose #/s/<id>/play link already opened the player
 };
 
@@ -104,7 +106,7 @@ async function initFirebase() {
       if (changed) {
         state.trips = []; state.points = new Map(); state.loaded = false; state.loadError = null; state.filter = "all";
         state.shared = new Map(); state.journeys = new Map(); state.tripJourney = new Map();
-        state.sharedJourneys = new Map(); state.publicTrips = new Map();
+        state.sharedJourneys = new Map(); state.publicTrips = new Map(); state.photos = new Map();
         if (u) loadTrips();
       }
       render();
@@ -422,6 +424,7 @@ function renderDetail(id) {
             <div class="seg"><button data-p="altitude">Altitude</button><button data-p="speed">Speed</button></div></div>
           <div class="chart" id="chart"></div>
         </div>
+        <div class="card photocard" id="photocard" hidden></div>
       </div>
       <div class="side">
         <section class="card">${routeHTML(t)}</section>
@@ -447,6 +450,7 @@ function renderDetail(id) {
 
   initMap(t);
   currentPoints = null;
+  if (t.owner) showTripPhotos(t, canShare);
   const p = t.points ? Promise.resolve(t.points) : t.owner ? loadPoints(t) : Promise.resolve([]);
   if (!s.pointCount && !t.points) return;
   p.then((pts) => {
@@ -835,6 +839,7 @@ function renderJourneyView(j, trips, pub) {
       <div>
         <div class="card mapcard"><div id="jmap" class="map"></div></div>
         <div class="card tl"><h2>Trips</h2>${tl}</div>
+        <div class="card photocard" id="jphotos" hidden></div>
       </div>
       <div class="side">
         <section class="card"><h2>By type</h2>${byKind}</section>
@@ -850,6 +855,7 @@ function renderJourneyView(j, trips, pub) {
   show("journey");
   document.title = `${j.name} – AeroGPS`;
   if (trips.length) drawJourneyMap(trips, tripHref);
+  if (trips.length) showJourneyPhotos(trips);
   const jShare = {
     what: "journey", get: () => state.sharedJourneys.get(j.id),
     create: () => shareJourney(j), stop: () => unshareJourney(j.id, state.sharedJourneys.get(j.id)),
@@ -1014,6 +1020,87 @@ function wireJourneySection(t) {
   $("jnewname").onkeydown = (e) => { if (e.key === "Enter") $("jnewgo").click(); };
 }
 
+// ---------- Photos ----------
+
+const photoCtx = () => ({ fb: state.fb, uid: state.user.uid, getToken: () => state.user.getIdToken() });
+let photoLayer = null;
+
+function tripPhotos(t) {
+  const have = state.photos.get(t.key);
+  if (have) return Promise.resolve(have);
+  const p = Photos.load(state.fb, t.owner, t.docId).then((list) => { state.photos.set(t.key, list); return list; });
+  state.photos.set(t.key, p);
+  p.catch(() => state.photos.delete(t.key));
+  return p;
+}
+
+function showTripPhotos(t, canAdd) {
+  tripPhotos(t).then((list) => { if (currentTrip === t) drawTripPhotos(t, list, canAdd); })
+    .catch((e) => { console.warn("Photos", e); if (canAdd && currentTrip === t) drawTripPhotos(t, [], canAdd); });
+}
+
+function drawTripPhotos(t, list, canAdd) {
+  const card = $("photocard");
+  if (!card) return;
+  card.hidden = !list.length && !canAdd;
+  card.innerHTML = Photos.stripHTML(list, { canAdd });
+  const view = (i) => Photos.openViewer(list, i, {
+    canEdit: canAdd,
+    onCaption: (ph, text) => Photos.setCaption(photoCtx(), t.docId, ph, text).then(() => { ph.caption = text; drawTripPhotos(t, list, canAdd); })
+      .catch((e) => window.alert(`Couldn't save the caption: ${e.message}`)),
+    onDelete: async (ph) => {
+      try { await Photos.remove(photoCtx(), t.docId, [ph.id]); }
+      catch (e) { window.alert(`Couldn't delete the photo: ${e.message}`); throw e; }
+      setTimeout(() => drawTripPhotos(t, list, canAdd), 0);
+    },
+    onShow: (ph) => { if (map) { map.setView([ph.lat, ph.lon], Math.max(map.getZoom(), 13)); $("map").scrollIntoView({ behavior: "smooth", block: "nearest" }); } },
+  });
+  for (const b of card.querySelectorAll(".ph-th")) b.onclick = () => view(+b.dataset.i);
+  // Pins on the map
+  if (photoLayer) photoLayer.remove();
+  if (map) {
+    photoLayer = L.layerGroup(list.map((ph, i) => (ph.lat == null ? null : Photos.marker(ph, () => view(i)))).filter(Boolean)).addTo(map);
+  }
+  const input = card.querySelector('input[type="file"]');
+  if (input) input.onchange = async () => {
+    const files = [...input.files];
+    input.value = "";
+    if (!files.length) return;
+    const prog = card.querySelector(".ph-prog"), errors = [];
+    let done = 0;
+    prog.hidden = false;
+    const show = () => { prog.textContent = `Uploading ${done} of ${files.length}…`; };
+    show();
+    card.querySelector(".ph-add").classList.add("disabled");
+    let pts = [];
+    try { pts = t.points || (t.stats.pointCount ? await loadPoints(t) : []); } catch { /* placed by GPS only */ }
+    await Photos.upload(photoCtx(), t, pts, files, (f, res) => {
+      done++;
+      if (res instanceof Error) errors.push(`${f.name}: ${res.message}`);
+      else { list.push(res); Photos.sortPhotos(list); }
+      show();
+    });
+    if (currentTrip === t) drawTripPhotos(t, list, canAdd);
+    if (errors.length) {
+      const pr = $("photocard").querySelector(".ph-prog");
+      pr.hidden = false; pr.classList.add("error"); pr.textContent = errors.join(" · ");
+    }
+  };
+}
+
+function showJourneyPhotos(trips) {
+  const myMap = map;
+  Promise.all(trips.map((t) => tripPhotos(t).then((l) => l.map((ph) => ({ ...ph, trip: t }))).catch(() => []))).then((lists) => {
+    const all = Photos.sortPhotos(lists.flat()), card = $("jphotos");
+    if (!card || map !== myMap || !all.length) return;
+    card.hidden = false;
+    card.innerHTML = Photos.stripHTML(all, { canAdd: false });
+    const view = (i) => Photos.openViewer(all, i, { onShow: (ph) => { if (map) { map.setView([ph.lat, ph.lon], 12); $("jmap").scrollIntoView({ behavior: "smooth", block: "nearest" }); } } });
+    for (const b of card.querySelectorAll(".ph-th")) b.onclick = () => view(+b.dataset.i);
+    L.layerGroup(all.map((ph, i) => (ph.lat == null ? null : Photos.marker(ph, () => view(i)))).filter(Boolean)).addTo(myMap);
+  });
+}
+
 // ---------- Editing ----------
 
 function editBoxHTML(t) {
@@ -1096,6 +1183,8 @@ async function deleteTrip(t) {
   if (state.shared.has(t.docId)) await unshare(t.docId, state.shared.get(t.docId));
   const j = state.journeys.get(state.tripJourney.get(t.docId));
   if (j) await removeTrip(j, t.docId);
+  const photos = await tripPhotos(t).catch(() => []);
+  if (photos.length) await Photos.remove(photoCtx(), t.docId, photos.map((x) => x.id));
   await Edit.remove(ctx, t.docId, t.chunks || 0);
   state.trips = state.trips.filter((x) => x !== t);
   state.points.delete(t.key);
