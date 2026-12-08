@@ -8,8 +8,8 @@
 //   the trip id they follow ("" = before the first trip), set when the user moves a photo.
 // Without `after` a journey photo's place is worked out from its time.
 // Shared trips and journeys show their photos (see firestore.rules).
-import * as M from "./model.js?v=202612081955";
-import { API_BASE } from "./api-config.js?v=202612081955";
+import * as M from "./model.js?v=202612082005";
+import { API_BASE } from "./api-config.js?v=202612082005";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 

@@ -3,7 +3,7 @@
 //
 // Everything is drawn on one <canvas> by render(t), a pure function of the time t (seconds),
 // so the same animation can later be encoded to a video frame by frame.
-import * as M from "./model.js?v=202612081955";
+import * as M from "./model.js?v=202612082005";
 
 const TILE = 256;
 const TILE_URL = (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
@@ -865,7 +865,7 @@ export async function openPlayer(title, loadTrips, opts = {}) {
   const mbtn = el.querySelector('[data-a="music"]'), mfile = el.querySelector('[data-r="musicfile"]');
   const showMusic = () => {
     mbtn.classList.toggle("on", !!music);
-    mbtn.textContent = music ? `🎵 ${music.name.length > 16 ? `${music.name.slice(0, 15)}…` : music.name} ✕` : "🎵 Music";
+    mbtn.textContent = music ? `🎵 ${music.name.length > 12 ? `${music.name.slice(0, 11)}…` : music.name} ✕` : "🎵 Music";
     mbtn.title = music ? "Remove the music" : "Add music to the video: an audio file, or a video whose sound you want";
   };
   mbtn.onclick = () => {

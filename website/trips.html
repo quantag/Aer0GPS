@@ -234,10 +234,15 @@
   .pstage { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; position: relative; }
   .pstage canvas { border-radius: 18px; box-shadow: 0 10px 40px rgba(0,0,0,.5); background: #aad3df; }
   .pmsg { position: absolute; color: #fff; font-size: 15px; }
-  .pbar { display: flex; align-items: center; gap: 12px; width: min(560px, 100%); padding-top: 12px; }
+  .pbar { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; width: min(560px, 100%); padding-top: 12px; }
+  /* Row 1: play · progress · close.  Row 2: Photos, Music, Link, Video (wraps on phones). */
+  .pbar [data-a="play"] { order: 0; } .pbar .ptrack { order: 1; flex: 1 1 calc(100% - 108px); } .pbar [data-a="close"] { order: 2; }
+  .pbar .pvid { order: 4; } .pbar .pvid[data-a="video"] { order: 3; }
   .pbtn { width: 44px; height: 44px; border-radius: 50%; border: 0; background: #fff; color: #111d36; font-size: 16px; cursor: pointer; flex: none; }
   .pbtn:hover { background: #e9eff9; }
-  .pvid { height: 44px; border-radius: 22px; border: 0; background: #6fa8ff; color: #08111f; font-weight: 700; padding: 0 16px; cursor: pointer; flex: none; }
+  .pvid { height: 44px; border-radius: 22px; border: 0; background: #6fa8ff; color: #08111f; font-weight: 700; padding: 0 16px; cursor: pointer; flex: none;
+    max-width: 48vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (max-width: 520px) { .pvid { height: 40px; padding: 0 12px; font-size: 14px; } .pbar { gap: 8px; } }
   .pvid.ghost2 { background: #fff; color: #111d36; }
   .pvid.ghost2[data-a="photos"]:not(.on) { background: rgba(255,255,255,.2); color: #fff; }
   .pvid.ghost2[data-a="music"]:not(.on) { background: rgba(255,255,255,.2); color: #fff; }
@@ -390,6 +395,6 @@
 <footer><a href="/">AeroGPS</a> · <a href="support.html">Support</a> · <a href="privacy.html">Privacy</a></footer>
 
 <script src="vendor/leaflet/leaflet.js"></script>
-<script type="module" src="js/trips.js?v=202612081955"></script>
+<script type="module" src="js/trips.js?v=202612082005"></script>
 </body>
 </html>
