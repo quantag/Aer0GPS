@@ -98,6 +98,7 @@ async function initFirebase() {
       const changed = (u && u.uid) !== (state.user && state.user.uid);
       state.user = u;
       showUser();
+      if (changed && u) checkImport();
       if (changed) {
         state.trips = []; state.points = new Map(); state.loaded = false; state.loadError = null; state.filter = "all";
         state.shared = new Map(); state.journeys = new Map(); state.tripJourney = new Map();
@@ -1379,10 +1380,13 @@ $("importbtn").onclick = () => {
 };
 
 // Import from Google Maps needs the import service (server/app.py) behind /api.
-fetch(`${API_BASE}/health`).then((r) => (r.ok ? r.json() : null)).then((h) => {
-  state.importAvailable = !!(h && h.ok && h.routing);
-  if (state.user && !$("view-list").hidden) $("importbtn").hidden = !state.importAvailable;
-}).catch(() => {});
+function checkImport() {
+  fetch(`${API_BASE}/health`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((h) => {
+    state.importAvailable = !!(h && h.ok && h.routing);
+    if (state.user) $("importbtn").hidden = !state.importAvailable;
+  }).catch((e) => console.warn("Import service:", e));
+}
+checkImport();
 fetch("data/airports.json").then((r) => r.json()).then((a) => { M.setAirports(a); render(); }).catch(() => {});
 render();
 initFirebase();
