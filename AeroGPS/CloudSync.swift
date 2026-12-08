@@ -1,4 +1,5 @@
 import Foundation
+import FirebaseAuth
 import FirebaseFirestore
 
 /// Backs up trips of a signed-in user to Firestore and restores them on other devices.
@@ -210,10 +211,29 @@ final class CloudSync: ObservableObject {
     }
 
     /// Deletes everything this user stored in the cloud (used when deleting the account).
+    static let photoService = URL(string: "https://aerogps.site/api/photos/delete-all")!
+
+    /// Deletes all photos of the signed-in user on the AeroGPS server.
+    static func deleteServerPhotos() async throws {
+        guard let user = Auth.auth().currentUser else { return }
+        let token = try await user.getIDToken()
+        var request = URLRequest(url: photoService, timeoutInterval: 30)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (_, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else {
+            throw NSError(domain: "AeroGPS", code: status, userInfo: [NSLocalizedDescriptionKey:
+                "Couldn't delete your photos on the AeroGPS server (\(status)). Check your connection and try again."])
+        }
+    }
+
     func deleteAllCloudData() async throws {
         guard let uid else { return }
         scheduled?.cancel()
         let user = db.collection("users").document(uid)
+        // Photos are stored on our server (aerogps.site), not in Firebase: delete them there first.
+        try await Self.deleteServerPhotos()
         // Trips shared on the website: the public share documents and the user's list of them.
         let shared = try await user.collection("shared").getDocuments(source: .server)
         for doc in shared.documents {
@@ -235,6 +255,9 @@ final class CloudSync: ObservableObject {
         let snapshot = try await user.collection("trips").getDocuments(source: .server)
         for doc in snapshot.documents {
             try await deleteChunks(of: doc.reference)
+            for photo in try await doc.reference.collection("photos").getDocuments(source: .server).documents {
+                try await photo.reference.delete()
+            }
             try await doc.reference.delete()
         }
         try await user.delete()
