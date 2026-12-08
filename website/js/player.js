@@ -3,7 +3,7 @@
 //
 // Everything is drawn on one <canvas> by render(t), a pure function of the time t (seconds),
 // so the same animation can later be encoded to a video frame by frame.
-import * as M from "./model.js?v=202612081914";
+import * as M from "./model.js?v=202612081955";
 
 const TILE = 256;
 const TILE_URL = (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
@@ -627,7 +627,49 @@ export const canMakeVideo = () => typeof window.VideoEncoder === "function" && t
  * Renders the story frame by frame into an MP4 (1080×1920, 30 fps). Waits for the map tiles of
  * every frame, so the video never shows half-loaded maps. Returns a Blob.
  */
-export async function makeVideo(story, { width = 1080, height = 1920, fps = 30, onProgress, signal } = {}) {
+// ---------- Music ----------
+
+/** Reads an audio file (MP3, M4A, AAC, WAV…) chosen by the user. Stays in the browser. */
+export async function loadMusic(file) {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  try {
+    const buffer = await ctx.decodeAudioData(await file.arrayBuffer());
+    return { buffer, name: file.name.replace(/\.[a-z0-9]+$/i, "") };
+  } finally { ctx.close && ctx.close(); }
+}
+
+const FADE_IN = 0.4, FADE_OUT = 2.0;
+
+/** The music as it sounds in the video: looped to the length, faded in and out. */
+async function renderMusic(music, duration, sampleRate = 48000) {
+  const len = Math.ceil(duration * sampleRate);
+  const off = new OfflineAudioContext(2, len, sampleRate);
+  const src = off.createBufferSource();
+  src.buffer = music.buffer;
+  src.loop = music.buffer.duration < duration;
+  const gain = off.createGain();
+  gain.gain.setValueAtTime(0, 0);
+  gain.gain.linearRampToValueAtTime(1, FADE_IN);
+  gain.gain.setValueAtTime(1, Math.max(FADE_IN, duration - FADE_OUT));
+  gain.gain.linearRampToValueAtTime(0, duration);
+  src.connect(gain).connect(off.destination);
+  src.start(0);
+  return off.startRendering();
+}
+
+async function audioConfig(sampleRate) {
+  if (typeof AudioEncoder === "undefined") return null;
+  for (const [codec, muxCodec] of [["mp4a.40.2", "aac"], ["opus", "opus"]]) {
+    const c = { codec, sampleRate, numberOfChannels: 2, bitrate: 192_000 };
+    try { if ((await AudioEncoder.isConfigSupported(c)).supported) return { config: c, muxCodec }; } catch { /* next */ }
+  }
+  return null;
+}
+
+/** Can this browser put music into the MP4? */
+export async function canAddMusic() { return !!(await audioConfig(48000)); }
+
+export async function makeVideo(story, { width = 1080, height = 1920, fps = 30, onProgress, signal, music = null } = {}) {
   const { Muxer, ArrayBufferTarget } = await import("../vendor/mp4-muxer/mp4-muxer.mjs");
   let config = null;
   for (const codec of ["avc1.640033", "avc1.640028", "avc1.4d0033", "avc1.42003e"]) {
@@ -636,8 +678,31 @@ export async function makeVideo(story, { width = 1080, height = 1920, fps = 30, 
   }
   if (!config) throw new Error("This browser can't encode H.264 video.");
 
-  const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: "avc", width, height, frameRate: fps }, fastStart: "in-memory" });
+  const frames = Math.ceil(story.duration * fps) + fps;          // + 1 s on the last frame
+  const audio = music ? await audioConfig(48000) : null;
+  if (music && !audio) throw new Error("This browser can't add music to videos. Try Chrome or Edge on a computer.");
+  const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: "avc", width, height, frameRate: fps },
+    ...(audio ? { audio: { codec: audio.muxCodec, sampleRate: 48000, numberOfChannels: 2 } } : {}),
+    fastStart: "in-memory", firstTimestampBehavior: "offset" });
   let failure = null;
+  if (audio) {
+    // The whole soundtrack first (it's quick), then the pictures.
+    const pcm = await renderMusic(music, frames / fps, 48000);
+    const aenc = new AudioEncoder({ output: (chunk, meta) => muxer.addAudioChunk(chunk, meta), error: (e) => { failure = e; } });
+    aenc.configure(audio.config);
+    const L = pcm.getChannelData(0), R = pcm.getChannelData(1), N = 1024;
+    for (let i = 0; i < pcm.length; i += N) {
+      const n = Math.min(N, pcm.length - i), data = new Float32Array(n * 2);
+      data.set(L.subarray(i, i + n), 0); data.set(R.subarray(i, i + n), n);
+      const ad = new AudioData({ format: "f32-planar", sampleRate: 48000, numberOfFrames: n, numberOfChannels: 2,
+        timestamp: Math.round((i * 1e6) / 48000), data });
+      aenc.encode(ad); ad.close();
+      if (aenc.encodeQueueSize > 20) await new Promise((r) => setTimeout(r, 0));
+    }
+    await aenc.flush();
+    aenc.close();
+    if (failure) throw failure;
+  }
   const encoder = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => { failure = e; } });
   encoder.configure(config);
 
@@ -645,7 +710,6 @@ export async function makeVideo(story, { width = 1080, height = 1920, fps = 30, 
   canvas.width = width; canvas.height = height;
   const ctx = canvas.getContext("2d");
   const tiles = new Tiles(() => {});
-  const frames = Math.ceil(story.duration * fps) + fps;          // + 1 s on the last frame
   for (let i = 0; i < frames; i++) {
     if (signal && signal.aborted) { encoder.close(); throw new DOMException("Cancelled", "AbortError"); }
     if (failure) throw failure;
@@ -676,6 +740,8 @@ export async function openPlayer(title, loadTrips, opts = {}) {
     <div class="pbar"><button class="pbtn" data-a="play" aria-label="Play">▶</button>
       <div class="ptrack"><div class="pfill"></div></div>
       <button class="pvid ghost2" data-a="photos" hidden title="Show the photos taken on the way">📷 Photos</button>
+      <button class="pvid ghost2" data-a="music" title="Add music to the video: an audio file, or a video whose sound you want">🎵 Music</button>
+      <input type="file" accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.ogg,.mp4,.mov" data-r="musicfile" hidden>
       ${opts.link ? '<button class="pvid ghost2" data-a="link" disabled>🔗 Link</button>' : ""}
       <button class="pvid" data-a="video" disabled>⤓ Video</button>
       <button class="pbtn" data-a="close" aria-label="Close">✕</button></div>
@@ -695,6 +761,26 @@ export async function openPlayer(title, loadTrips, opts = {}) {
   const btn = el.querySelector('[data-a="play"]'), fill = el.querySelector(".pfill"), track = el.querySelector(".ptrack");
   const msg = el.querySelector(".pmsg");
   let story = null, t = 0, playing = false, last = 0, raf = 0, closed = false;
+  // Music: plays along in the preview, goes into the exported video.
+  let music = null, actx = null, msrc = null;
+  const stopMusic = () => { if (msrc) { try { msrc.stop(); } catch { /* stopped */ } msrc = null; } };
+  const startMusic = () => {
+    stopMusic();
+    if (!music || !story) return;
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    actx.resume && actx.resume();
+    const src = actx.createBufferSource(), g = actx.createGain();
+    src.buffer = music.buffer;
+    src.loop = music.buffer.duration < story.duration + 1;
+    const now = actx.currentTime, left = story.duration + 1 - t;
+    g.gain.setValueAtTime(t < FADE_IN ? 0 : 1, now);
+    if (t < FADE_IN) g.gain.linearRampToValueAtTime(1, now + FADE_IN - t);
+    if (left > FADE_OUT) g.gain.setValueAtTime(1, now + left - FADE_OUT);
+    g.gain.linearRampToValueAtTime(0, now + Math.max(0.05, left));
+    src.connect(g).connect(actx.destination);
+    src.start(0, src.loop ? t % music.buffer.duration : Math.min(t, music.buffer.duration));
+    msrc = src;
+  };
   const tiles = new Tiles(() => { if (!playing) draw(); });
 
   const size = () => {
@@ -727,7 +813,7 @@ export async function openPlayer(title, loadTrips, opts = {}) {
   const frame = (now) => {
     if (!playing || closed) return;
     t += Math.min(0.1, (now - last) / 1000); last = now;
-    if (t >= story.duration) { t = story.duration; playing = false; btn.textContent = "↻"; }
+    if (t >= story.duration) { t = story.duration; playing = false; btn.textContent = "↻"; setTimeout(stopMusic, 1000); }
     draw();
     if (playing) raf = requestAnimationFrame(frame);
   };
@@ -735,11 +821,13 @@ export async function openPlayer(title, loadTrips, opts = {}) {
     if (!story) return;
     if (t >= story.duration) t = 0;
     playing = true; btn.textContent = "❚❚"; last = performance.now(); raf = requestAnimationFrame(frame);
+    startMusic();
   };
-  const pause = () => { playing = false; btn.textContent = "▶"; cancelAnimationFrame(raf); if (story) syncClips(); };
+  const pause = () => { playing = false; btn.textContent = "▶"; cancelAnimationFrame(raf); stopMusic(); if (story) syncClips(); };
   const close = () => {
     if (abort) abort.abort();
     closed = true; pause(); el.remove(); document.body.style.overflow = "";
+    if (actx && actx.close) actx.close();
     for (const v of (story && story.clips) || []) { v.pause(); URL.revokeObjectURL(v.src); v.removeAttribute("src"); v.load(); }
     window.removeEventListener("resize", onResize); document.removeEventListener("keydown", onKey);
   };
@@ -748,6 +836,7 @@ export async function openPlayer(title, loadTrips, opts = {}) {
     const r = track.getBoundingClientRect();
     t = clamp((ev.clientX - r.left) / r.width, 0, 1) * story.duration;
     draw();
+    if (playing) startMusic();
   };
   const onResize = () => { size(); draw(); };
   const onKey = (e) => {
@@ -765,13 +854,39 @@ export async function openPlayer(title, loadTrips, opts = {}) {
     make.hidden = false;
     const bar = make.querySelector(".pprog div"), pct = make.querySelector('[data-r="pct"]');
     try {
-      const blob = await makeVideo(story, { signal: abort.signal, onProgress: (f) => { bar.style.width = `${f * 100}%`; pct.textContent = `${Math.round(f * 100)}%`; } });
+      const blob = await makeVideo(story, { music, signal: abort.signal, onProgress: (f) => { bar.style.width = `${f * 100}%`; pct.textContent = `${Math.round(f * 100)}%`; } });
       showDone(blob);
     } catch (e) {
       if (e.name !== "AbortError") { console.error(e); window.alert(`Couldn't make the video: ${e.message || e}`); }
     } finally { make.hidden = true; abort = null; }
   };
   make.querySelector('[data-a="cancel"]').onclick = () => abort && abort.abort();
+
+  const mbtn = el.querySelector('[data-a="music"]'), mfile = el.querySelector('[data-r="musicfile"]');
+  const showMusic = () => {
+    mbtn.classList.toggle("on", !!music);
+    mbtn.textContent = music ? `🎵 ${music.name.length > 16 ? `${music.name.slice(0, 15)}…` : music.name} ✕` : "🎵 Music";
+    mbtn.title = music ? "Remove the music" : "Add music to the video: an audio file, or a video whose sound you want";
+  };
+  mbtn.onclick = () => {
+    if (music) { music = null; stopMusic(); showMusic(); return; }
+    mfile.click();
+  };
+  mfile.onchange = async () => {
+    const f = mfile.files[0];
+    mfile.value = "";
+    if (!f) return;
+    mbtn.disabled = true; mbtn.textContent = "🎵 Loading…";
+    try {
+      if (!(await canAddMusic())) window.alert("Music plays in the preview, but this browser can't put it into the video file. To make a video with music, use Chrome or Edge on a computer.");
+      music = await loadMusic(f);
+      if (playing) startMusic();
+    } catch (e) {
+      console.warn(e);
+      window.alert("Couldn't read the sound of this file. Try an MP3, M4A or WAV file, or an MP4 / MOV video with sound.");
+    }
+    mbtn.disabled = false; showMusic();
+  };
 
   // Finished video: download, or share the file (phones: TikTok, Instagram, Messages… via the share sheet).
   const done = el.querySelector('[data-r="done"]');
