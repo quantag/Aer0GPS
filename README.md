@@ -326,6 +326,15 @@ times and recomputes the statistics; **Delete** writes the app's deletion marker
 (`js/editor.js`). The app takes the newer cloud copy at
 its next sync and, since the start/end changed, downloads the reversed track too.
 
+**Photos** (trip page, signed in): **Add photos** uploads the originals to the photo service
+(`server/photos.py`, files on our server at `/photos/`, nothing in Firebase Storage); each
+photo is placed by its own GPS position or, failing that, by its time on the track (photos
+with only a local time are read in the trip's starting time zone). The record
+`users/{uid}/trips/{tripId}/photos/{id}` holds URL, thumbnail, time, position, how it was
+placed and the caption; shared trips and journeys can read their photos (`firestore.rules`).
+Photo strip, map pins, viewer with caption and delete; the journey page shows the photos of
+all its trips (`js/photos.js`).
+
 **Before uploading** a changed website, run `scripts/web-version.sh`: it stamps a new
 version on the script URLs (`trips.html` and the imports between `js/*.js`), so browsers
 load the new files instead of old cached copies.
