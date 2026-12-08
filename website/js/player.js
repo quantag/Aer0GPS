@@ -3,7 +3,7 @@
 //
 // Everything is drawn on one <canvas> by render(t), a pure function of the time t (seconds),
 // so the same animation can later be encoded to a video frame by frame.
-import * as M from "./model.js?v=202612081905";
+import * as M from "./model.js?v=202612081836";
 
 const TILE = 256;
 const TILE_URL = (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
@@ -270,9 +270,12 @@ export function buildStory(title, trips, opts = {}) {
   if (opts.photos) {
     for (const l of legs) {
       l.photos = [];
+      l.stopPhotos = [];                                   // taken after this trip, before the next one
       for (const ph of l.t.photos || []) {
         const img = images.get(ph.url);
         if (!img || !img.naturalWidth) continue;
+        if (ph.stop === "after") { l.stopPhotos.push({ ph, img, f: 1, when: Date.parse(ph.takenAt || ph.created) || 0 }); continue; }
+        if (ph.stop === "before") { l.photos.push({ ph, img, f: 0 }); continue; }
         const when = ph.takenAt ? Date.parse(ph.takenAt) / 1000 : NaN;
         let f = null;
         if (l.times.length && !isNaN(when) && when >= l.times[0] && when <= l.times.at(-1)) {
@@ -288,13 +291,14 @@ export function buildStory(title, trips, opts = {}) {
         if (f != null) l.photos.push({ ph, img, f: clamp(f, 0, 1) });
       }
       l.photos.sort((a, b) => a.f - b.f);
-      shown.push(...l.photos);
+      l.stopPhotos.sort((a, b) => a.when - b.when);
+      shown.push(...l.photos, ...l.stopPhotos);
     }
     // At most MAX_PHOTOS in the whole story, spread evenly.
     const MAX_PHOTOS = 14;
     if (shown.length > MAX_PHOTOS) {
       const keep = new Set(Array.from({ length: MAX_PHOTOS }, (_, k) => shown[Math.round((k * (shown.length - 1)) / (MAX_PHOTOS - 1))]));
-      for (const l of legs) l.photos = l.photos.filter((x) => keep.has(x));
+      for (const l of legs) { l.photos = l.photos.filter((x) => keep.has(x)); l.stopPhotos = l.stopPhotos.filter((x) => keep.has(x)); }
     }
   }
   const PHOTO_HOLD = 2.3;
@@ -315,13 +319,15 @@ export function buildStory(title, trips, opts = {}) {
     }
     if (f0 < 0.999) add("travel", Math.max(0.6, total * (1 - f0)), { leg: i, f0, f1: 1 });
     const next = legs[i + 1];
+    const stops = l.stopPhotos || [];
     if (next) {
       const gap = (M.tripDate(next.t) - (l.t.stats.lastFix || M.tripDate(l.t))) / 1000;
       if (gap >= 3 * 3600) {
         const a = M.toAirport(l.t);
         add("stay", 1.5, { leg: i, place: (a && (a.city || a.name)) || l.t.to || M.fromAirport(next.t)?.city || next.t.from || "", gap });
-      } else add("pause", 0.35, { leg: i });
+      } else if (!stops.length) add("pause", 0.35, { leg: i });
     }
+    for (const x of stops) add("photo", PHOTO_HOLD, { leg: i, f: 1, photo: x });   // at the destination
   });
   // Keep the story short (about 40 s plus the photos, good for TikTok/Reels): squeeze the
   // middle part, but never the photos.

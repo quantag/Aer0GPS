@@ -2,13 +2,13 @@
 // Firestore (users/{uid}/trips, points in users/{uid}/trips/{id}/chunks), show one trip with map,
 // statistics, notes and chart, and download it as Complete GPX. Complete GPX files can also be opened
 // locally without signing in.
-import * as M from "./model.js?v=202612081905";
-import { firebaseConfig } from "./firebase-config.js?v=202612081905";
-import { openPlayer } from "./player.js?v=202612081905";
-import { openImporter } from "./importer.js?v=202612081905";
-import { API_BASE } from "./api-config.js?v=202612081905";
-import * as Edit from "./editor.js?v=202612081905";
-import * as Photos from "./photos.js?v=202612081905";
+import * as M from "./model.js?v=202612081836";
+import { firebaseConfig } from "./firebase-config.js?v=202612081836";
+import { openPlayer } from "./player.js?v=202612081836";
+import { openImporter } from "./importer.js?v=202612081836";
+import { API_BASE } from "./api-config.js?v=202612081836";
+import * as Edit from "./editor.js?v=202612081836";
+import * as Photos from "./photos.js?v=202612081836";
 
 const SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
 const $ = (id) => document.getElementById(id);
@@ -37,6 +37,7 @@ const state = {
   newJourney: false,   // the New journey form is open
   editOpen: false,     // the Edit panel is open on the trip page
   photos: new Map(),   // trip key → photos (array) or a Promise while loading
+  jphotos: new Map(),  // "owner/journey id" → photos taken between its trips (array) or a Promise
   autoPlayed: new Set(), // shared journeys whose #/s/<id>/play link already opened the player
 };
 
@@ -106,7 +107,7 @@ async function initFirebase() {
       if (changed) {
         state.trips = []; state.points = new Map(); state.loaded = false; state.loadError = null; state.filter = "all";
         state.shared = new Map(); state.journeys = new Map(); state.tripJourney = new Map();
-        state.sharedJourneys = new Map(); state.publicTrips = new Map(); state.photos = new Map();
+        state.sharedJourneys = new Map(); state.publicTrips = new Map(); state.photos = new Map(); state.jphotos = new Map();
         if (u) loadTrips();
       }
       render();
@@ -611,6 +612,9 @@ async function removeTrip(j, id) {
 async function deleteJourney(j) {
   const { db, fs } = state.fb;
   if (state.sharedJourneys.has(j.id)) await unshareJourney(j.id, state.sharedJourneys.get(j.id));
+  const stops = await Photos.load(state.fb, state.user.uid, { journey: j.id });   // photos between its trips
+  if (stops.length) await Photos.remove(photoCtx(), { journey: j.id }, stops.map((x) => x.id));
+  state.jphotos.delete(`${state.user.uid}/${j.id}`);
   await fs.deleteDoc(fs.doc(db, "users", state.user.uid, "journeys", j.id));
   state.journeys.delete(j.id);
   indexJourneys();
@@ -780,7 +784,9 @@ function renderJourneyView(j, trips, pub) {
   const unitKind = (x) => (x ? x.t.kind : "car");
 
   // Timeline with stays in between.
-  let tl = "";
+  // Photos taken between the trips are shown in slot k (before trip k; k = trips.length: after the last).
+  const slotHTML = (k) => `<div class="stopph" data-slot="${k}" hidden></div>`;
+  let tl = slotHTML(0);
   trips.forEach((t, i) => {
     if (i) {
       const prev = trips[i - 1], gap = (tripStart(t) - tripEnd(prev)) / 1000;
@@ -788,6 +794,7 @@ function renderJourneyView(j, trips, pub) {
         const place = placeOf(prev, true) || placeOf(t, false);
         tl += `<div class="stay">🛏 ${esc(longDuration(gap))}${place ? ` in ${esc(place)}` : ""}</div>`;
       }
+      tl += slotHTML(i);
     }
     const k = M.KINDS[t.kind], fl = M.isFlight(t);
     const meta = [M.dateTimeText(tripStart(t)), M.duration(M.travelTime(t) ?? t.stats.duration)];
@@ -797,6 +804,7 @@ function renderJourneyView(j, trips, pub) {
         <div class="lm">${esc(meta.join(" · "))}</div></a>
       ${pub ? "" : `<button class="rm" data-rm="${esc(t.docId)}" title="Remove from journey" aria-label="Remove from journey">✕</button>`}</div>`;
   });
+  if (trips.length) tl += slotHTML(trips.length);
 
   const byKind = M.KIND_ORDER.filter((k) => st.byKind[k]).map((k) => {
     const b = st.byKind[k];
@@ -855,18 +863,25 @@ function renderJourneyView(j, trips, pub) {
   show("journey");
   document.title = `${j.name} – AeroGPS`;
   if (trips.length) drawJourneyMap(trips, tripHref);
-  if (trips.length) showJourneyPhotos(trips);
+  if (trips.length) showJourneyPhotos(j, trips, pub);
   const jShare = {
     what: "journey", get: () => state.sharedJourneys.get(j.id),
     create: () => shareJourney(j), stop: () => unshareJourney(j.id, state.sharedJourneys.get(j.id)),
   };
   const playURL = (sid) => `${location.origin}${location.pathname}#/s/${sid}/play`;
   if ($("jplay")) $("jplay").onclick = () => openPlayer(j.name, async () => {
-    const [pts, photos] = await Promise.all([
+    const [pts, photos, stops] = await Promise.all([
       Promise.all(trips.map((t) => (t.stats.pointCount ? loadPoints(t) : Promise.resolve([])))),
       Promise.all(trips.map((t) => tripPhotos(t).catch(() => []))),
+      journeyPhotos(j).catch(() => []),
     ]);
-    return trips.map((t, i) => ({ ...t, points: pts[i], photos: photos[i] }));
+    // Photos between trips: shown after the trip before them (or before the first trip).
+    const extra = trips.map(() => []);
+    for (const ph of stops) {
+      const k = slotOf(ph, trips);
+      if (k === 0) extra[0].push({ ...ph, stop: "before" }); else extra[k - 1].push({ ...ph, stop: "after" });
+    }
+    return trips.map((t, i) => ({ ...t, points: pts[i], photos: [...photos[i], ...extra[i]] }));
   }, {
     link: async () => {
       if (pub) return playURL(pub.shareId);
@@ -898,7 +913,7 @@ function renderJourneyView(j, trips, pub) {
     try { await saveJourney(j); state.jPanel = null; render(); } catch (e) { Object.assign(j, old); fail("jeerr", e); }
   };
   $("jedel").onclick = async () => {
-    if (!window.confirm(`Delete the journey “${j.name}”? Its trips are kept.`)) return;
+    if (!window.confirm(`Delete the journey “${j.name}”? Its trips (and their photos) are kept; photos added between the trips are deleted.`)) return;
     try { await deleteJourney(j); location.hash = "#/journeys"; } catch (e) { fail("jeerr", e); }
   };
   wireAddPanel(j);
@@ -1091,17 +1106,157 @@ function drawTripPhotos(t, list, canAdd) {
   };
 }
 
-function showJourneyPhotos(trips) {
-  const myMap = map;
-  Promise.all(trips.map((t) => tripPhotos(t).then((l) => l.map((ph) => ({ ...ph, trip: t }))).catch(() => []))).then((lists) => {
-    const all = Photos.sortPhotos(lists.flat()), card = $("jphotos");
-    if (!card || map !== myMap || !all.length) return;
-    card.hidden = false;
-    card.innerHTML = Photos.stripHTML(all, { canAdd: false });
-    const view = (i) => Photos.openViewer(all, i, { onShow: (ph) => { if (map) { map.setView([ph.lat, ph.lon], 12); $("jmap").scrollIntoView({ behavior: "smooth", block: "nearest" }); } } });
+/** Photos stored on a journey (taken between its trips). */
+function journeyPhotos(j) {
+  const key = `${j.owner || state.user.uid}/${j.id}`, have = state.jphotos.get(key);
+  if (have) return Promise.resolve(have);
+  const p = Photos.load(state.fb, j.owner || state.user.uid, { journey: j.id }).then((list) => { state.jphotos.set(key, list); return list; });
+  state.jphotos.set(key, p);
+  p.catch(() => state.jphotos.delete(key));
+  return p;
+}
+
+/** Slot of a journey photo: k = before trip k (trips.length = after the last trip). */
+function slotOf(ph, trips) {
+  if (typeof ph.after === "string") {
+    if (ph.after === "") return 0;
+    const i = trips.findIndex((t) => t.docId === ph.after);
+    if (i >= 0) return i + 1;
+  }
+  const when = ph.takenAt ? Date.parse(ph.takenAt) : NaN;
+  if (isNaN(when)) return trips.length;
+  return trips.filter((t) => tripStart(t).getTime() < when).length;
+}
+
+function slotLabel(k, trips) {
+  if (!trips.length) return "";
+  if (k === 0) return `Before ${M.title(trips[0])}`;
+  const place = placeOf(trips[k - 1], true);
+  return k === trips.length ? `After the last trip${place ? ` · ${place}` : ""}` : `After ${M.title(trips[k - 1])}${place ? ` · ${place}` : ""}`;
+}
+
+/** Where to pin a journey photo that has no position: where the previous trip ended (or the first began). */
+async function slotPosition(k, trips) {
+  const t = trips[Math.max(0, k - 1)], atEnd = k > 0;
+  const ap = atEnd ? M.toAirport(t) : M.fromAirport(t);
+  if (ap) return [ap.lat, ap.lon];
+  if (!atEnd && t.stats.startLat != null) return [t.stats.startLat, t.stats.startLon];
+  const pts = t.stats.pointCount ? (await loadPoints(t).catch(() => [])).filter((p) => p.hAcc >= 0 && p.hAcc <= 1000) : [];
+  const p = atEnd ? pts.at(-1) : pts[0];
+  return p ? [p.lat, p.lon] : null;
+}
+
+/** Photos of a journey page: its trips' photos and the photos between them, with upload for the owner. */
+function showJourneyPhotos(j, trips, pub) {
+  const myMap = map, canEdit = !pub;
+  let layer = null;
+  const where = (ph) => (ph.trip ? ph.trip.docId : { journey: j.id });
+  const moves = [{ value: "", label: slotLabel(0, trips) }, ...trips.map((t, i) => ({ value: t.docId, label: slotLabel(i + 1, trips) }))];
+
+  const draw = (all) => {
+    const card = $("jphotos");
+    if (!card || map !== myMap) return;
+    for (const ph of all) if (ph.stop) {
+      ph.slot = slotOf(ph, trips);
+      ph.slotValue = ph.slot === 0 ? "" : trips[ph.slot - 1].docId;
+      ph.stopLabel = slotLabel(ph.slot, trips);
+    }
+    // Order: by the journey's story (trip photos by time; stop photos in their slot).
+    const order = (ph) => (ph.stop ? (ph.slot === 0 ? tripStart(trips[0]).getTime() - 1 : tripEnd(trips[ph.slot - 1]).getTime() + 1)
+      : Date.parse(ph.takenAt || ph.created) || 0);
+    all.sort((a, b) => order(a) - order(b) || (Date.parse(a.takenAt || a.created) || 0) - (Date.parse(b.takenAt || b.created) || 0));
+    card.hidden = !all.length && !canEdit;
+    card.innerHTML = Photos.stripHTML(all, { canAdd: canEdit,
+      empty: "Add the photos of this journey. Photos taken during a trip go to that trip; the others are shown between the trips, where they were taken." });
+    const view = (i) => Photos.openViewer(all, i, {
+      canEdit, moves,
+      onShow: (ph) => { if (map) { map.setView([ph.lat ?? ph.pin[0], ph.lon ?? ph.pin[1]], 12); $("jmap").scrollIntoView({ behavior: "smooth", block: "nearest" }); } },
+      onCaption: (ph, text) => Photos.setCaption(photoCtx(), where(ph), ph, text).then(() => {
+        ph.caption = text;
+        const l = ph.trip ? state.photos.get(ph.trip.key) : state.jphotos.get(`${state.user.uid}/${j.id}`);
+        const rec = Array.isArray(l) && l.find((x) => x.id === ph.id);
+        if (rec) rec.caption = text;
+        draw(all);
+      })
+        .catch((e) => window.alert(`Couldn't save the caption: ${e.message}`)),
+      onDelete: async (ph) => {
+        try { await Photos.remove(photoCtx(), where(ph), [ph.id]); }
+        catch (e) { window.alert(`Couldn't delete the photo: ${e.message}`); throw e; }
+        if (ph.trip) { const l = state.photos.get(ph.trip.key); if (Array.isArray(l)) state.photos.set(ph.trip.key, l.filter((x) => x.id !== ph.id)); }
+        else { const l = state.jphotos.get(`${state.user.uid}/${j.id}`); if (Array.isArray(l)) state.jphotos.set(`${state.user.uid}/${j.id}`, l.filter((x) => x.id !== ph.id)); }
+        setTimeout(() => draw(all), 0);
+      },
+      onMove: (ph, value) => Photos.update(photoCtx(), where(ph), ph, { after: value }).then(() => {
+        ph.after = value;
+        const store = state.jphotos.get(`${state.user.uid}/${j.id}`);
+        const rec = Array.isArray(store) && store.find((x) => x.id === ph.id);
+        if (rec) rec.after = value;
+        draw(all);
+      }).catch((e) => window.alert(`Couldn't move the photo: ${e.message}`)),
+    });
     for (const b of card.querySelectorAll(".ph-th")) b.onclick = () => view(+b.dataset.i);
-    L.layerGroup(all.map((ph, i) => (ph.lat == null ? null : Photos.marker(ph, () => view(i)))).filter(Boolean)).addTo(myMap);
-  });
+    // Thumbnails in the timeline, between the trips
+    for (const box of document.querySelectorAll("#view-journey .stopph")) {
+      const k = +box.dataset.slot, mine = all.map((ph, i) => [ph, i]).filter(([ph]) => ph.stop && ph.slot === k);
+      box.hidden = !mine.length;
+      box.innerHTML = mine.map(([ph, i]) => `<button class="ph-th" data-i="${i}" title="${esc(ph.caption || "")}"><img src="${esc(ph.thumb)}" alt="" loading="lazy"></button>`).join("");
+      for (const b of box.querySelectorAll(".ph-th")) b.onclick = () => view(+b.dataset.i);
+    }
+    // Map markers (photos without a position: where the trip before them ended)
+    Promise.all(all.map(async (ph) => (ph.lat != null ? null : ph.stop ? (ph.pin = await slotPosition(ph.slot, trips)) : null))).then(() => {
+      if (map !== myMap) return;
+      if (layer) layer.remove();
+      layer = L.layerGroup(all.map((ph, i) => {
+        const at = ph.lat != null ? ph : ph.pin ? { ...ph, lat: ph.pin[0], lon: ph.pin[1] } : null;
+        return at ? Photos.marker(at, () => view(i)) : null;
+      }).filter(Boolean)).addTo(myMap);
+    });
+    // Upload
+    const input = card.querySelector('input[type="file"]');
+    if (input) input.onchange = async () => {
+      const files = [...input.files];
+      input.value = "";
+      if (!files.length) return;
+      const prog = card.querySelector(".ph-prog"), errors = [];
+      let done = 0, toTrips = 0, between = 0;
+      prog.hidden = false;
+      const show = () => { prog.textContent = `Uploading ${done} of ${files.length}…`; };
+      show();
+      card.querySelector(".ph-add").classList.add("disabled");
+      const stopsKey = `${state.user.uid}/${j.id}`;
+      await Photos.uploadJourney(photoCtx(), j.id, trips, (t) => (t.stats.pointCount ? loadPoints(t) : Promise.resolve([])), files, (f, res) => {
+        done++;
+        if (res instanceof Error) { errors.push(`${f.name}: ${res.message}`); show(); return; }
+        const { trip, ...rec } = res;
+        if (trip) {
+          toTrips++;
+          const l = state.photos.get(trip.key);
+          if (Array.isArray(l)) { l.push({ ...rec }); Photos.sortPhotos(l); }
+          all.push({ ...rec, trip });
+        } else {
+          between++;
+          const l = state.jphotos.get(stopsKey);
+          if (Array.isArray(l)) l.push({ ...rec });
+          all.push({ ...rec, stop: true });
+        }
+        show();
+      });
+      if (map !== myMap) return;
+      draw(all);
+      const pr = $("jphotos").querySelector(".ph-prog");
+      pr.hidden = false;
+      const parts = [];
+      if (toTrips) parts.push(`${toTrips} added to ${toTrips > 1 ? "their trips" : "its trip"}`);
+      if (between) parts.push(`${between} shown between the trips`);
+      pr.textContent = [parts.join(", "), ...errors].filter(Boolean).join(" · ");
+      if (errors.length) pr.classList.add("error");
+    };
+  };
+
+  Promise.all([
+    ...trips.map((t) => tripPhotos(t).then((l) => l.map((ph) => ({ ...ph, trip: t }))).catch(() => [])),
+    journeyPhotos(j).then((l) => l.map((ph) => ({ ...ph, stop: true }))).catch((e) => { console.warn("Journey photos", e); return []; }),
+  ]).then((lists) => draw(lists.flat()));
 }
 
 // ---------- Editing ----------
@@ -1297,7 +1452,7 @@ function renderShared(id, sub) {
         const jd = await fs.getDoc(fs.doc(db, "users", uid, "journeys", journeyId));
         if (!jd.exists()) return { error: "gone" };
         const r = jd.data();
-        const journey = { id: journeyId, name: String(r.name || "Journey"), comment: String(r.comment || ""),
+        const journey = { id: journeyId, owner: uid, name: String(r.name || "Journey"), comment: String(r.comment || ""),
           tripIds: Array.isArray(r.tripIds) ? r.tripIds.map(String) : [] };
         const trips = (await Promise.all(journey.tripIds.map(async (tid) => {
           try {

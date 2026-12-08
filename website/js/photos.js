@@ -2,15 +2,22 @@
 // Firestore keeps one small record per photo under its trip:
 //   users/{uid}/trips/{tripId}/photos/{photoId}
 //   {url, thumb, width, height, takenAt, lat, lon, alt, placed: "gps"|"track"|null, caption, created, bytes}
+// Photos taken between the trips of a journey (a day in the city you flew to) belong to the journey:
+//   users/{uid}/journeys/{journeyId}/photos/{photoId}   same record, plus optional `after`:
+//   the trip id they follow ("" = before the first trip), set when the user moves a photo.
+// Without `after` a journey photo's place is worked out from its time.
 // Shared trips and journeys show their photos (see firestore.rules).
-import * as M from "./model.js?v=202612081905";
-import { API_BASE } from "./api-config.js?v=202612081905";
+import * as M from "./model.js?v=202612081836";
+import { API_BASE } from "./api-config.js?v=202612081836";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-/** Photos of a trip, oldest first. */
-export async function load(fb, owner, tripId) {
-  const snap = await fb.fs.getDocs(fb.fs.collection(fb.db, "users", owner, "trips", tripId, "photos"));
+// Where photos are stored: a trip id (string) or {journey: id}.
+const col = (where) => (typeof where === "string" ? ["trips", where] : ["journeys", where.journey]);
+
+/** Photos of a trip (or of a journey: where = {journey: id}), oldest first. */
+export async function load(fb, owner, where) {
+  const snap = await fb.fs.getDocs(fb.fs.collection(fb.db, "users", owner, ...col(where), "photos"));
   const out = [];
   snap.forEach((d) => out.push({ id: d.id, ...d.data() }));
   return sortPhotos(out);
@@ -41,12 +48,29 @@ function localToUTC(local, tz) {
 }
 
 /** The time zone the trip started in (for photos that only know their local time). */
-function tripZone(t) {
+export function tripZone(t) {
   const a = M.fromAirport(t);
   if (a && a.tz) return a.tz;
   const s = t.stats;
   if (s.startLat != null) { const n = M.nearestAirport(s.startLat, s.startLon, 400); if (n && n.tz) return n.tz; }
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/** The time zone the trip ended in. */
+export function arrivalZone(t, points) {
+  const a = M.toAirport(t);
+  if (a && a.tz) return a.tz;
+  const p = points && points.filter((x) => x.hAcc >= 0 && x.hAcc <= 1000).at(-1);
+  if (p) { const n = M.nearestAirport(p.lat, p.lon, 400); if (n && n.tz) return n.tz; }
+  return tripZone(t);
+}
+
+/** When a photo was taken (Date or null). A local time is read in `zone`, unless the photo's GPS says where it was. */
+export function timeOf(info, zone) {
+  const here = info.lat != null ? M.nearestAirport(info.lat, info.lon, 400) : null;
+  const z = (here && here.tz) || zone;
+  const when = info.takenAt ? new Date(info.takenAt) : info.takenLocal ? localToUTC(info.takenLocal, z) : null;
+  return when && !isNaN(when) ? when : null;
 }
 
 /** Position on the track at time t (Date), or null when the trip wasn't recording then. */
@@ -63,12 +87,8 @@ export function positionAt(points, when) {
 }
 
 /** The record for an uploaded photo: time in UTC, position from its GPS or from the track. */
-export function place(trip, points, info) {
+export function place(trip, points, info, when = timeOf(info, tripZone(trip))) {
   // A local time is read in the time zone of where the photo was taken (its GPS), else where the trip started.
-  const here = info.lat != null ? M.nearestAirport(info.lat, info.lon, 400) : null;
-  const zone = (here && here.tz) || tripZone(trip);
-  let when = info.takenAt ? new Date(info.takenAt) : info.takenLocal ? localToUTC(info.takenLocal, zone) : null;
-  if (when && isNaN(when)) when = null;
   const rec = { url: info.url, thumb: info.thumb, width: info.width || null, height: info.height || null, bytes: info.bytes || 0,
     takenAt: when ? M.isoSec(when) : null, caption: "", created: M.isoSec(new Date()), lat: null, lon: null, alt: null, placed: null };
   if (info.lat != null && info.lon != null) Object.assign(rec, { lat: info.lat, lon: info.lon, alt: info.alt ?? null, placed: "gps" });
@@ -113,29 +133,78 @@ export async function upload(ctx, trip, points, files, onEach) {
   await Promise.all([worker(), worker(), worker()]);
 }
 
-export async function remove(ctx, tripId, ids) {
+/**
+ * Uploads photos to a journey: each one goes to the trip it was taken on (within 10 minutes of its
+ * track), else to the journey itself, between the trips. trips = the journey's trips, oldest first;
+ * pointsOf(trip) → Promise of its points. onEach(file, record | Error); record.trip = the trip or null.
+ */
+export async function uploadJourney(ctx, journeyId, trips, pointsOf, files, onEach) {
+  const SLACK = 600 * 1000;
+  const start = (t) => M.tripDate(t).getTime(), end = (t) => (t.stats.lastFix || M.tripDate(t)).getTime();
+  const pts = new Map();
+  const points = async (t) => { if (!pts.has(t)) pts.set(t, await pointsOf(t).catch(() => [])); return pts.get(t); };
+  const queue = [...files];
+  const worker = async () => {
+    while (queue.length) {
+      const f = queue.shift();
+      try {
+        const fd = new FormData();
+        fd.append("file", f, f.name);
+        const info = await call("/photos", await ctx.getToken(), { method: "POST", body: fd });
+        // Taken during one of the trips? (its local time read in that trip's start zone)
+        let trip = null, when = null;
+        for (const t of trips) {
+          const w = timeOf(info, tripZone(t));
+          if (w && w.getTime() >= start(t) - SLACK && w.getTime() <= end(t) + SLACK) { trip = t; when = w; break; }
+        }
+        let rec;
+        if (trip) {
+          rec = place(trip, await points(trip), info, when);
+          await ctx.fb.fs.setDoc(ctx.fb.fs.doc(ctx.fb.db, "users", ctx.uid, "trips", trip.docId, "photos", info.id), rec);
+        } else {
+          // Between trips: local time read where the previous trip ended.
+          when = null;
+          for (let k = trips.length - 1; k >= 0 && !when; k--) {
+            const w = timeOf(info, arrivalZone(trips[k], await points(trips[k])));
+            if (w && w.getTime() >= end(trips[k])) when = w;
+          }
+          if (!when && trips.length) when = timeOf(info, tripZone(trips[0]));
+          rec = place(trips[0] || { stats: {} }, [], info, when);
+          await ctx.fb.fs.setDoc(ctx.fb.fs.doc(ctx.fb.db, "users", ctx.uid, "journeys", journeyId, "photos", info.id), rec);
+        }
+        onEach(f, { id: info.id, ...rec, trip });
+      } catch (e) { onEach(f, e); }
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+}
+
+export async function remove(ctx, where, ids) {
   if (!ids.length) return;
   await call("/photos/delete", await ctx.getToken(), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) });
   const b = ctx.fb.fs.writeBatch(ctx.fb.db);
-  for (const id of ids) b.delete(ctx.fb.fs.doc(ctx.fb.db, "users", ctx.uid, "trips", tripId, "photos", id));
+  for (const id of ids) b.delete(ctx.fb.fs.doc(ctx.fb.db, "users", ctx.uid, ...col(where), "photos", id));
   await b.commit();
 }
 
-export async function setCaption(ctx, tripId, photo, caption) {
-  const { id, ...rec } = photo;
-  await ctx.fb.fs.setDoc(ctx.fb.fs.doc(ctx.fb.db, "users", ctx.uid, "trips", tripId, "photos", id), { ...rec, caption });
+/** Saves a photo record with changes (caption, or `after` for journey photos). */
+export async function update(ctx, where, photo, changes) {
+  const { id, trip, stop, slot, slotValue, stopLabel, ...rec } = photo;
+  await ctx.fb.fs.setDoc(ctx.fb.fs.doc(ctx.fb.db, "users", ctx.uid, ...col(where), "photos", id), { ...rec, ...changes });
 }
+
+export const setCaption = (ctx, where, photo, caption) => update(ctx, where, photo, { caption });
 
 // ---------- Display ----------
 
-export function stripHTML(photos, { canAdd }) {
+export function stripHTML(photos, { canAdd, empty }) {
   if (!photos.length && !canAdd) return "";
   return `<div class="ph-head"><h2>Photos${photos.length ? ` <span class="ph-n">${photos.length}</span>` : ""}</h2>
       ${canAdd ? '<label class="linkbtn ph-add">＋ Add photos<input type="file" accept="image/*,.heic,.heif" multiple hidden></label>' : ""}</div>
     <div class="ph-prog small" hidden></div>
     ${photos.length ? `<div class="ph-grid">${photos.map((p, i) => `<button class="ph-th" data-i="${i}" title="${esc(p.caption || when(p))}">
         <img src="${esc(p.thumb)}" alt="${esc(p.caption || "Photo")}" loading="lazy">${p.lat == null ? "" : '<span class="ph-pin">📍</span>'}</button>`).join("")}</div>`
-      : `<div class="small">Add the photos you took on this trip. Each one is placed on the map by its GPS position, or by its time on your track.</div>`}`;
+      : `<div class="small">${empty || "Add the photos you took on this trip. Each one is placed on the map by its GPS position, or by its time on your track."}</div>`}`;
 }
 
 const when = (p) => (p.takenAt ? new Date(p.takenAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
@@ -159,7 +228,7 @@ export function openViewer(photos, start, opts = {}) {
   document.body.style.overflow = "hidden";
   const close = () => { el.remove(); document.body.style.overflow = ""; document.removeEventListener("keydown", key); };
   const key = (e) => {
-    if (e.target.tagName === "INPUT") { if (e.key === "Escape") e.target.blur(); return; }
+    if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") { if (e.key === "Escape") e.target.blur(); return; }
     if (e.key === "Escape") close();
     if (e.key === "ArrowLeft") go(-1);
     if (e.key === "ArrowRight") go(1);
@@ -168,7 +237,8 @@ export function openViewer(photos, start, opts = {}) {
   function draw() {
     const p = photos[i];
     if (!p) return close();
-    const meta = [when(p), p.placed === "track" ? "placed by time on the track" : p.placed === "gps" ? "photo's GPS position" : "no position"].filter(Boolean).join(" · ");
+    const meta = [when(p), p.stop && p.stopLabel ? p.stopLabel : null,
+      p.placed === "track" ? "placed by time on the track" : p.placed === "gps" ? "photo's GPS position" : "no position"].filter(Boolean).join(" · ");
     el.innerHTML = `<button class="ph-x" aria-label="Close">✕</button>
       ${photos.length > 1 ? '<button class="ph-nav ph-prev" aria-label="Previous">‹</button><button class="ph-nav ph-next" aria-label="Next">›</button>' : ""}
       <figure><img src="${esc(p.url)}" alt="${esc(p.caption || "Photo")}">
@@ -177,6 +247,8 @@ export function openViewer(photos, start, opts = {}) {
           <div class="ph-meta">${esc(meta)} · ${i + 1}/${photos.length}
             ${p.lat != null && opts.onShow ? ' · <button class="ph-link" data-a="map">Show on map</button>' : ""}
             ${opts.canEdit ? ' · <button class="ph-link ph-del" data-a="del">Delete</button>' : ""}</div>
+          ${opts.canEdit && opts.moves && p.stop ? `<label class="ph-mv">Show in the journey: <select>${opts.moves.map((m) =>
+            `<option value="${esc(m.value)}"${m.value === p.slotValue ? " selected" : ""}>${esc(m.label)}</option>`).join("")}</select></label>` : ""}
         </figcaption></figure>`;
     el.querySelector(".ph-x").onclick = close;
     const prev = el.querySelector(".ph-prev"), next = el.querySelector(".ph-next");
@@ -193,6 +265,8 @@ export function openViewer(photos, start, opts = {}) {
       if (!photos.length) return close();
       i = Math.min(i, photos.length - 1); draw();
     };
+    const mv = el.querySelector(".ph-mv select");
+    if (mv) mv.onchange = () => opts.onMove && opts.onMove(p, mv.value);
     const sm = el.querySelector('[data-a="map"]');
     if (sm) sm.onclick = () => { close(); opts.onShow(p); };
   }
