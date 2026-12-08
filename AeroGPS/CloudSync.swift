@@ -116,7 +116,7 @@ final class CloudSync: ObservableObject {
                     try await upload(trip, to: tripsRef.document(id), points: !samePoints,
                                      oldChunks: r["chunks"] as? Int ?? 0)
                 } else if cloud > local + 1.5 {
-                    try await download(r, from: tripsRef.document(id), localPointCount: trip.stats.pointCount)
+                    try await download(r, from: tripsRef.document(id), local: trip.stats)
                 } else {
                     setCloudVersion(id, cloud)          // already the same in the cloud
                 }
@@ -125,7 +125,7 @@ final class CloudSync: ObservableObject {
             // 4. Trips only in the cloud (e.g. recorded on another phone).
             for (id, r) in remote where r["deleted"] as? Bool != true {
                 guard let uuid = UUID(uuidString: id), !store.trips.contains(where: { $0.id == uuid }) else { continue }
-                try await download(r, from: tripsRef.document(id), localPointCount: nil)
+                try await download(r, from: tripsRef.document(id), local: nil)
             }
 
             try await user.setData(["lastSync": Date().timeIntervalSince1970], merge: true)
@@ -170,12 +170,28 @@ final class CloudSync: ObservableObject {
         setCloudVersion(trip.id.uuidString, (trip.updatedAt ?? trip.created).timeIntervalSince1970.rounded(.down))
     }
 
-    private func download(_ r: [String: Any], from ref: DocumentReference, localPointCount: Int?) async throws {
+    /// Takes the cloud copy of a trip. The track is downloaded too when it differs from the local one:
+    /// another number of points, or another start or end (e.g. a trip reversed on the website).
+    static func trackChanged(_ local: TripStats?, _ remote: TripStats) -> Bool {
+        guard let l = local else { return true }
+        func differs(_ a: Double?, _ b: Double?) -> Bool {
+            switch (a, b) {
+            case (nil, nil): return false
+            case let (x?, y?): return abs(x - y) > 1e-6
+            default: return true
+            }
+        }
+        return l.pointCount != remote.pointCount
+            || differs(l.startLat, remote.startLat) || differs(l.startLon, remote.startLon)
+            || differs(l.endLat, remote.endLat) || differs(l.endLon, remote.endLon)
+    }
+
+    private func download(_ r: [String: Any], from ref: DocumentReference, local: TripStats?) async throws {
         guard let store, let json = r["json"] as? String,
               var trip = try? store.decodeTrip(Data(json.utf8)) else { return }
         trip.isRecording = false
         var csv: String?
-        if localPointCount != trip.stats.pointCount {
+        if Self.trackChanged(local, trip.stats) {
             let snapshot = try await ref.collection("chunks").getDocuments(source: .server)
             let parts = snapshot.documents
                 .map { ($0.data()["i"] as? Int ?? 0, $0.data()["csv"] as? String ?? "") }
