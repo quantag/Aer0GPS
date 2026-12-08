@@ -2,13 +2,13 @@
 // Firestore (users/{uid}/trips, points in users/{uid}/trips/{id}/chunks), show one trip with map,
 // statistics, notes and chart, and download it as Complete GPX. Complete GPX files can also be opened
 // locally without signing in.
-import * as M from "./model.js?v=202612081843";
-import { firebaseConfig } from "./firebase-config.js?v=202612081843";
-import { openPlayer } from "./player.js?v=202612081843";
-import { openImporter } from "./importer.js?v=202612081843";
-import { API_BASE } from "./api-config.js?v=202612081843";
-import * as Edit from "./editor.js?v=202612081843";
-import * as Photos from "./photos.js?v=202612081843";
+import * as M from "./model.js?v=202612081907";
+import { firebaseConfig } from "./firebase-config.js?v=202612081907";
+import { openPlayer } from "./player.js?v=202612081907";
+import { openImporter } from "./importer.js?v=202612081907";
+import { API_BASE } from "./api-config.js?v=202612081907";
+import * as Edit from "./editor.js?v=202612081907";
+import * as Photos from "./photos.js?v=202612081907";
 
 const SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
 const $ = (id) => document.getElementById(id);
@@ -39,6 +39,7 @@ const state = {
   photos: new Map(),   // trip key → photos (array) or a Promise while loading
   jphotos: new Map(),  // "owner/journey id" → photos taken between its trips (array) or a Promise
   autoPlayed: new Set(), // shared journeys whose #/s/<id>/play link already opened the player
+  period: (() => { try { return localStorage.getItem("aerogps.period") || ""; } catch { return ""; } })(), // "" | "2026" | "2026-12"
 };
 
 // ---------- Views ----------
@@ -289,9 +290,41 @@ function allTrips() {
   return [...state.files, ...state.trips];
 }
 
+// ---------- Year / month filter ----------
+
+const ym = (d) => [d.getFullYear(), d.getMonth() + 1];
+function inPeriod(d, p = state.period) {
+  if (!p) return true;
+  const [y, m] = ym(d), [py, pm] = p.split("-").map(Number);
+  return y === py && (!pm || m === pm);
+}
+/** Any month from a to b in the period (journeys). */
+function overlapsPeriod(a, b, p = state.period) {
+  if (!p) return true;
+  const d = new Date(a.getFullYear(), a.getMonth(), 1);
+  for (let n = 0; d <= b && n < 60; n++, d.setMonth(d.getMonth() + 1)) if (inPeriod(d, p)) return true;
+  return false;
+}
+/** Fills the period <select>: All time, each year, its months (only those with trips). */
+function wirePeriod(sel, dates, onChange) {
+  const months = new Map();                       // year → Set(month)
+  for (const d of dates) { const [y, m] = ym(d); if (!months.has(y)) months.set(y, new Set()); months.get(y).add(m); }
+  const years = [...months.keys()].sort((a, b) => b - a);
+  const mname = (y, m) => new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  if (state.period && !years.some((y) => state.period === String(y) || [...months.get(y)].some((m) => state.period === `${y}-${String(m).padStart(2, "0")}`))) state.period = "";
+  sel.innerHTML = `<option value="">📅 All time</option>` + years.map((y) => `<optgroup label="${y}"><option value="${y}">📅 ${y}</option>${
+    [...months.get(y)].sort((a, b) => b - a).map((m) => { const v = `${y}-${String(m).padStart(2, "0")}`; return `<option value="${v}">${esc(mname(y, m))}</option>`; }).join("")}</optgroup>`).join("");
+  sel.value = state.period;
+  sel.classList.toggle("on", !!state.period);
+  sel.hidden = years.length === 0 || (years.length === 1 && months.get(years[0]).size === 1 && !state.period);
+  sel.onchange = () => { state.period = sel.value; try { localStorage.setItem("aerogps.period", state.period); } catch { /* private mode */ } onChange(); };
+}
+
 function renderList() {
   clearMap();
-  const trips = allTrips();
+  const all = allTrips();
+  wirePeriod($("period"), all.map((t) => M.tripDate(t)), renderList);
+  const trips = all.filter((t) => inPeriod(M.tripDate(t)));
   const counts = {};
   for (const t of trips) counts[t.kind] = (counts[t.kind] || 0) + 1;
   const kinds = M.KIND_ORDER.filter((k) => counts[k]);
@@ -326,7 +359,7 @@ function renderList() {
     : "";
   for (const b of $("chips").querySelectorAll(".chip")) b.onclick = () => { state.filter = b.dataset.k; renderList(); };
 
-  $("trips").innerHTML = shown.length ? shown.map(tripCard).join("") : `<div class="card empty">
+  $("trips").innerHTML = shown.length ? shown.map(tripCard).join("") : all.length ? `<div class="card empty">No trips in this period.</div>` : `<div class="card empty">
       <b>No trips yet.</b><br>Trips you record in the AeroGPS app appear here once the app has backed them up
       (sign in on the Profile tab with this same account).</div>`;
   $("refresh").hidden = !state.user;
@@ -716,12 +749,14 @@ function placeOf(t, end) {
 
 function renderJourneys() {
   clearMap();
-  const list = [...state.journeys.values()].map((j) => ({ j, trips: journeyTrips(j) }))
+  const every = [...state.journeys.values()].map((j) => ({ j, trips: journeyTrips(j) }));
+  const list = every.filter(({ trips }) => trips.length ? overlapsPeriod(tripStart(trips[0]), trips.map(tripEnd).reduce((a, b) => (b > a ? b : a))) : !state.period)
     .sort((a, b) => ((b.trips[0] ? tripStart(b.trips[0]) / 1000 : b.j.created) - (a.trips[0] ? tripStart(a.trips[0]) / 1000 : a.j.created)));
   const v = $("view-journeys");
   v.innerHTML = `
     <div class="listhead">${tabsHTML("journeys")}
       <div class="tools"><button class="primary" id="jnew">＋ New journey</button></div></div>
+    <div class="listbar"><div class="chips"><select class="period" id="jperiod" aria-label="Year or month"></select></div></div>
     <div class="card formcard" id="jform" ${state.newJourney ? "" : "hidden"}>
       <h2>New journey</h2>
       <label class="field">Name<input id="jname" maxlength="80" placeholder="e.g. Turkey & Norway, November 2026"></label>
@@ -729,11 +764,22 @@ function renderJourneys() {
       <div class="formacts"><button class="primary" id="jcreate">Create</button><button class="linkbtn" id="jcancel">Cancel</button></div>
       <div class="error" id="jerr" hidden></div>
     </div>
-    <div class="trips">${list.length ? list.map(journeyCard).join("") : `<div class="card empty">
+    <div class="trips">${list.length ? list.map(journeyCard).join("") : every.length ? `<div class="card empty">No journeys in this period.</div>` : `<div class="card empty">
       <b>No journeys yet.</b><br>A journey groups several trips – the flights, drives and train rides of one holiday or business trip –
       and adds up their statistics. Create one, then add trips to it.</div>`}</div>`;
   show("journeys");
   document.title = "Journeys – AeroGPS";
+  wirePeriod($("jperiod"), every.flatMap(({ trips }) => trips.map(tripStart)), renderJourneys);
+  // Photos and videos of each journey (its trips' and those between them), filled in when loaded.
+  for (const { j, trips } of list) {
+    Promise.all([...trips.map((t) => tripPhotos(t).catch(() => [])), journeyPhotos(j).catch(() => [])]).then((lists) => {
+      const all = lists.flat(), vids = all.filter(Photos.isVideo).length, pics = all.length - vids;
+      const el = document.querySelector(`#view-journeys [data-media="${CSS.escape(j.id)}"]`);
+      if (!el || !all.length) return;
+      el.textContent = [pics ? `📷 ${pics} photo${pics > 1 ? "s" : ""}` : "", vids ? `🎬 ${vids} video${vids > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ");
+      el.hidden = false;
+    });
+  }
   $("jnew").onclick = () => { state.newJourney = true; $("jform").hidden = false; $("jname").focus(); };
   $("jcancel").onclick = () => { state.newJourney = false; $("jform").hidden = true; };
   $("jcreate").onclick = async () => {
@@ -759,7 +805,7 @@ function journeyCard({ j, trips }) {
     <div class="body">
       <div class="top"><span class="route">${esc(j.name)}</span><span class="date">${esc(when)}</span></div>
       ${kinds ? `<div class="kinds">${esc(kinds)}</div>` : ""}
-      <div class="facts">${facts.map((f) => `<span>${esc(f)}</span>`).join("")}</div>
+      <div class="facts">${facts.map((f) => `<span>${esc(f)}</span>`).join("")}<span class="media" data-media="${esc(j.id)}" hidden></span></div>
     </div></a>`;
 }
 

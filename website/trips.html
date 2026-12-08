@@ -87,6 +87,11 @@
   .chip.on { background: var(--accent); border-color: var(--accent); color: var(--onaccent); }
   .chip .n { color: var(--faint); font-variant-numeric: tabular-nums; }
   .chip.on .n { color: var(--onaccent); opacity: .7; }
+  select.period { border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 6px 10px; border-radius: 999px;
+    font: inherit; font-size: 14px; cursor: pointer; }
+  select.period.on { background: var(--accent); border-color: var(--accent); color: var(--onaccent); }
+  select.period option, select.period optgroup { background: var(--bg); color: var(--text); }
+  .journey .media { color: var(--muted); }
   .trips { display: flex; flex-direction: column; gap: 10px; }
   .trip {
     display: flex; gap: 12px; padding: 14px 16px; text-decoration: none; color: inherit; transition: border-color .15s, transform .15s;
@@ -368,7 +373,7 @@
     <div class="card formcard" id="importbox" hidden></div>
     <div class="tiles" id="tiles"></div>
     <div class="listbar">
-      <div class="chips" id="chips"></div>
+      <div class="chips"><select class="period" id="period" aria-label="Year or month"></select><span class="chips" id="chips"></span></div>
       <div class="sort">Sort <div class="seg" id="sort"><button data-s="new">Newest first</button><button data-s="old">Oldest first</button></div></div>
     </div>
     <div class="trips" id="trips"></div>
@@ -384,6 +389,6 @@
 <footer><a href="/">AeroGPS</a> · <a href="support.html">Support</a> · <a href="privacy.html">Privacy</a></footer>
 
 <script src="vendor/leaflet/leaflet.js"></script>
-<script type="module" src="js/trips.js?v=202612081843"></script>
+<script type="module" src="js/trips.js?v=202612081907"></script>
 </body>
 </html>
