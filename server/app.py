@@ -30,6 +30,8 @@ import time
 from collections import defaultdict, deque
 from urllib.parse import parse_qs, unquote_plus, urlsplit
 
+import logging
+
 import httpx
 import jwt
 from cryptography.x509 import load_pem_x509_certificate
@@ -44,6 +46,9 @@ ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "https:/
 RATE_LIMIT = int(os.environ.get("RATE_LIMIT", "120"))
 CERTS_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com"
 TIMEOUT = httpx.Timeout(15.0, connect=8.0)
+
+log = logging.getLogger("aerogps")
+logging.basicConfig(level=logging.INFO)
 
 app = FastAPI(title="AeroGPS import", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(
@@ -258,23 +263,46 @@ def route(body: RouteIn, uid: str = Depends(user)):
             raise HTTPException(400, "Invalid coordinates.")
     if not ORS_API_KEY:
         raise HTTPException(503, "Routing isn't set up on the server.")
-    with httpx.Client(timeout=httpx.Timeout(40.0, connect=8.0)) as c:
-        r = c.post(f"{ORS_BASE}/v2/directions/{body.profile}/geojson",
-                   headers={"Authorization": ORS_API_KEY, "Content-Type": "application/json"},
-                   json={"coordinates": [[lon, lat] for lon, lat, *_ in body.coordinates],
-                         "elevation": True, "instructions": True, "geometry_simplify": False})
+    coords = [[lon, lat] for lon, lat, *_ in body.coordinates]
+    r = None
+    # Elevation is limited to shorter routes by the API: ask with it, and without it if refused.
+    for elevation in (True, False):
+        with httpx.Client(timeout=httpx.Timeout(60.0, connect=8.0)) as c:
+            r = c.post(f"{ORS_BASE}/v2/directions/{body.profile}/geojson",
+                       headers={"Authorization": ORS_API_KEY, "Content-Type": "application/json",
+                                "Accept": "application/json, application/geo+json"},
+                       json={"coordinates": coords, "elevation": elevation, "instructions": True})
+        if r.status_code == 200:
+            break
+        log.warning("ORS %s (elevation=%s): %s", r.status_code, elevation, r.text[:500])
+        if r.status_code in (401, 403, 429):
+            break
     if r.status_code != 200:
-        try:
-            msg = r.json().get("error", {}).get("message", "")
-        except ValueError:
-            msg = ""
-        raise HTTPException(502 if r.status_code >= 500 else 400, f"No route found. {msg}".strip())
+        raise HTTPException(502 if r.status_code >= 500 or r.status_code in (401, 403) else 400, _ors_error(r))
     f = r.json()["features"][0]
     props = f["properties"]
     steps = [{"distance": s["distance"], "duration": s["duration"], "from": s["way_points"][0], "to": s["way_points"][1]}
              for seg in props.get("segments", []) for s in seg.get("steps", [])]
     return {"coordinates": f["geometry"]["coordinates"], "distance": props["summary"].get("distance", 0),
             "duration": props["summary"].get("duration", 0), "steps": steps}
+
+
+def _ors_error(r: httpx.Response) -> str:
+    """A readable message from an OpenRouteService error response."""
+    msg = ""
+    try:
+        j = r.json()
+        e = j.get("error", j)
+        msg = (e.get("message") or e.get("error") or "") if isinstance(e, dict) else str(e)
+        if not msg and isinstance(j, dict):
+            msg = str(j.get("message") or "")
+    except ValueError:
+        msg = r.text[:200]
+    if r.status_code in (401, 403):
+        return f"The routing service refused the key ({r.status_code}). {msg}".strip()
+    if r.status_code == 429:
+        return "The routing service's daily limit is reached. Try again tomorrow."
+    return f"No route found ({r.status_code}). {msg}".strip()
 
 
 @app.get("/api/health")
