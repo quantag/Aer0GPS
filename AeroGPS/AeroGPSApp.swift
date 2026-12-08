@@ -8,6 +8,7 @@ struct AeroGPSApp: App {
     @StateObject private var auth = AuthManager()
     @StateObject private var cloud = CloudSync()
     @StateObject private var photos = PhotoStore()
+    @StateObject private var journeys = JourneyStore()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -27,23 +28,34 @@ struct AeroGPSApp: App {
             .environmentObject(auth)
             .environmentObject(cloud)
             .environmentObject(photos)
+            .environmentObject(journeys)
             .onAppear {
                 let store = trips
                 sensors.onFix = { [weak store] l in store?.ingest(l) }
                 sensors.start()
                 cloud.attach(trips)
                 cloud.setUser(auth.account?.uid)
-                photos.attach(trips)
+                journeys.attach(trips)
+                photos.attach(trips, journeys: journeys)
+                let syncDelete = trips.onDelete
+                let js = journeys
+                trips.onDelete = { [weak js] id in
+                    syncDelete?(id)
+                    js?.tripDeleted(id)               // a deleted trip leaves its journey
+                }
+                journeys.setUser(auth.account?.uid)
                 photos.setUser(auth.account?.uid)
             }
             .onChange(of: auth.account?.uid) { uid in
                 cloud.setUser(uid)
+                journeys.setUser(uid)
                 photos.setUser(uid)
             }
             .onChange(of: scenePhase) { phase in
                 if phase == .active {
                     cloud.schedule(after: 1)
                     photos.uploadPending()
+                    Task { await journeys.load() }
                 }
             }
             .onOpenURL { url in

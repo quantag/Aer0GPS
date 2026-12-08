@@ -15,6 +15,8 @@ struct TripMapView: View {
     var notes: [TripNote] = []
     /// Photos with a position (purple markers).
     var photos: [SIMD2<Double>] = []
+    /// More tracks in their own colours (a journey's trips).
+    var tracks: [ColoredTrack] = []
 
     @State private var center: SIMD2<Double>?
     @State private var zoom: Double?
@@ -26,7 +28,7 @@ struct TripMapView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let fit = Self.fit(track: track, from: from, to: to, size: geo.size)
+            let fit = Self.fit(track: track + tracks.flatMap(\.points), from: from, to: to, size: geo.size)
             let cam = center ?? fit.center
             let z = zoom ?? fit.zoom
             ZStack(alignment: .bottomTrailing) {
@@ -34,6 +36,7 @@ struct TripMapView: View {
                     let r = MapRenderer(ctx: ctx, size: size, center: cam, zoom: z)
                     r.drawBase(world, showCities: showsCities)
                     if let from, let to, from != to { r.drawGreatCircle(from, to) }
+                    for t in tracks { r.drawTrack(t.points, color: t.color, width: 3) }
                     r.drawTrack(track)
                     // No airport known (drives, or flights not detected yet): mark the track's ends.
                     if from == nil, let p = track.first { r.drawMarker(p, color: .green, label: nil) }
@@ -114,4 +117,10 @@ struct TripMapView: View {
         let z = log2(min(usableW / (spanX * 256), usableH / (spanY * 256)))
         return (center, min(max(z, 1), 13))
     }
+}
+
+/// A track drawn in its own colour.
+struct ColoredTrack {
+    let points: [SIMD2<Double>]
+    let color: Color
 }

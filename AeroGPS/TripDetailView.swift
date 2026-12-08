@@ -67,6 +67,7 @@ struct TripDetailView: View {
             storageSection(trip)
             notesSection(trip)
             PhotosSection(trip: trip)
+            TripJourneySection(trip: trip)
             profileSection(trip, pts)
             detailsSection(trip)
 
