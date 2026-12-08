@@ -318,6 +318,10 @@ descent); train and ship go in straight lines between the places. Link reading a
 run in the small Python service in [`server/`](server) behind `/api` (see its README); the
 Import button appears only when `/api/health` reports the service with routing.
 
+**Before uploading** a changed website, run `scripts/web-version.sh`: it stamps a new
+version on the script URLs (`trips.html` and the imports between `js/*.js`), so browsers
+load the new files instead of old cached copies.
+
 ### Website setup
 
 1. **Web app config** — the Firebase web app's `apiKey` and `appId` are in

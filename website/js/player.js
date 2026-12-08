@@ -3,7 +3,7 @@
 //
 // Everything is drawn on one <canvas> by render(t), a pure function of the time t (seconds),
 // so the same animation can later be encoded to a video frame by frame.
-import * as M from "./model.js";
+import * as M from "./model.js?v=202612081715";
 
 const TILE = 256;
 const TILE_URL = (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
