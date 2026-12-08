@@ -7,6 +7,7 @@ struct AeroGPSApp: App {
     // AuthManager starts Firebase (when configured), so it is created before CloudSync uses it.
     @StateObject private var auth = AuthManager()
     @StateObject private var cloud = CloudSync()
+    @StateObject private var photos = PhotoStore()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -25,18 +26,25 @@ struct AeroGPSApp: App {
             .environmentObject(trips)
             .environmentObject(auth)
             .environmentObject(cloud)
+            .environmentObject(photos)
             .onAppear {
                 let store = trips
                 sensors.onFix = { [weak store] l in store?.ingest(l) }
                 sensors.start()
                 cloud.attach(trips)
                 cloud.setUser(auth.account?.uid)
+                photos.attach(trips)
+                photos.setUser(auth.account?.uid)
             }
             .onChange(of: auth.account?.uid) { uid in
                 cloud.setUser(uid)
+                photos.setUser(uid)
             }
             .onChange(of: scenePhase) { phase in
-                if phase == .active { cloud.schedule(after: 1) }
+                if phase == .active {
+                    cloud.schedule(after: 1)
+                    photos.uploadPending()
+                }
             }
             .onOpenURL { url in
                 auth.handle(url)
