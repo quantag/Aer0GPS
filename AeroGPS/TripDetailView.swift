@@ -175,6 +175,15 @@ struct TripDetailView: View {
     private func storageSection(_ trip: Trip) -> some View {
         let status = cloud.status(for: trip)
         return Section("Storage") {
+            if trip.imported {
+                HStack(spacing: 10) {
+                    Image(systemName: "square.and.arrow.down").foregroundColor(.secondary).frame(width: 24)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Imported from Google Maps").font(.subheadline)
+                        Text("Simulated GPS track along the route").font(.caption).foregroundColor(.secondary)
+                    }
+                }
+            }
             HStack(spacing: 10) {
                 Image(systemName: StorageIcon.symbol(status))
                     .foregroundColor(StorageIcon.color(status))

@@ -350,6 +350,8 @@ struct Trip: Codable, Identifiable, Hashable {
     var updatedAt: Date?
     /// True until the user stops recording. Survives the app being killed, so recording resumes on relaunch.
     var isRecording = false
+    /// Created on the website from a Google Maps route, with a simulated GPS track.
+    var imported = false
     var stats = TripStats()
 
     var isFlight: Bool { kind == .airplane }
@@ -453,6 +455,7 @@ extension Trip {
         autoFrom = try c.decodeIfPresent(Bool.self, forKey: .autoFrom) ?? false
         autoTo = try c.decodeIfPresent(Bool.self, forKey: .autoTo) ?? false
         isRecording = try c.decodeIfPresent(Bool.self, forKey: .isRecording) ?? false
+        imported = try c.decodeIfPresent(Bool.self, forKey: .imported) ?? false
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt)
         stats = (try? c.decodeIfPresent(TripStats.self, forKey: .stats)) ?? TripStats()
     }

@@ -45,6 +45,7 @@ enum CompleteGPX {
         if let u = trip.updatedAt { o += " updated=\"\(iso(u))\"" }
         if trip.autoFrom { o += " autoFrom=\"true\"" }
         if trip.autoTo { o += " autoTo=\"true\"" }
+        if trip.imported { o += " imported=\"true\"" }
         o += ">\n"
         let fields: [(String, String)] = [
             ("from", trip.from), ("to", trip.to), ("flightNumber", trip.flightNumber), ("airline", trip.airline),
