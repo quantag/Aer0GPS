@@ -1,8 +1,8 @@
 // Import a trip from a Google Maps directions link: the import service (server/app.py) reads the
 // link and finds the route; here the trip type, date and time are chosen, a GPS track is simulated
 // along the route, and the trip is saved in the app's format (so it syncs to the app).
-import * as M from "./model.js?v=202612081830";
-import { API_BASE } from "./api-config.js?v=202612081830";
+import * as M from "./model.js?v=202612081905";
+import { API_BASE } from "./api-config.js?v=202612081905";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const CHUNK = 4000;   // points per Firestore chunk, as in the app

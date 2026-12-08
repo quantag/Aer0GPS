@@ -3,8 +3,8 @@
 //   users/{uid}/trips/{tripId}/photos/{photoId}
 //   {url, thumb, width, height, takenAt, lat, lon, alt, placed: "gps"|"track"|null, caption, created, bytes}
 // Shared trips and journeys show their photos (see firestore.rules).
-import * as M from "./model.js?v=202612081830";
-import { API_BASE } from "./api-config.js?v=202612081830";
+import * as M from "./model.js?v=202612081905";
+import { API_BASE } from "./api-config.js?v=202612081905";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 

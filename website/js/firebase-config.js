@@ -6,7 +6,10 @@
 // controlled by firestore.rules).
 export const firebaseConfig = {
   apiKey: "AIzaSyDyVrss7u8bFKLMwTD_E9cPxru_J_liVD4",
-  authDomain: "aer0gps.firebaseapp.com",
+  // Sign-in runs through our own domain (Apache passes /__/auth/ and /__/firebase/ on to
+  // aer0gps.firebaseapp.com, see server/apache-aerogps-api.conf). Phones' browsers keep each
+  // site's storage apart, so a sign-in domain other than the site itself fails there.
+  authDomain: /(^|\.)aerogps\.site$/.test(location.hostname) ? location.hostname : "aer0gps.firebaseapp.com",
   projectId: "aer0gps",
   storageBucket: "aer0gps.firebasestorage.app",
   messagingSenderId: "479749620453",
