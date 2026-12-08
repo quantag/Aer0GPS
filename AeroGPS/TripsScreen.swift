@@ -7,6 +7,7 @@ import UIKit
 struct TripsScreen: View {
     @EnvironmentObject private var store: TripStore
     @EnvironmentObject private var cloud: CloudSync
+    @EnvironmentObject private var journeys: JourneyStore
 
     @State private var newTrip: Trip?
     @State private var editing: Trip?
@@ -16,13 +17,15 @@ struct TripsScreen: View {
     @State private var exporting = false
     /// nil = all types
     @State private var filter: TripKind?
+    /// Year / month shown (Trips list and totals).
+    @State private var period = Period.all
     @State private var noteSheet: NoteSheet?
     /// Type selected for the next "Start trip" (remembered between launches).
     @AppStorage("trips.startKind") private var startKindRaw = TripKind.airplane.rawValue
     private var startKind: TripKind { TripKind(rawValue: startKindRaw) ?? .airplane }
 
     private var finished: [Trip] {
-        store.trips.filter { !$0.isRecording && (filter == nil || $0.kind == filter) }
+        store.trips.filter { !$0.isRecording && (filter == nil || $0.kind == filter) && period.contains($0.date) }
     }
     private var hasFinished: Bool { store.trips.contains { !$0.isRecording } }
 
@@ -30,6 +33,25 @@ struct TripsScreen: View {
         NavigationStack {
             List {
                 recordingSection
+                Section {
+                    NavigationLink(value: TripsRoute.journeys) {
+                        Label {
+                            HStack {
+                                Text("Journeys")
+                                Spacer()
+                                if !journeys.journeys.isEmpty {
+                                    Text("\(journeys.journeys.count)").foregroundColor(.secondary)
+                                }
+                            }
+                        } icon: {
+                            Image(systemName: "map.fill").foregroundColor(.indigo)
+                        }
+                    }
+                } footer: {
+                    if journeys.journeys.isEmpty {
+                        Text("Group trips into a journey: a holiday, a business trip with all its flights and drives.")
+                    }
+                }
                 if hasFinished {
                     Section {
                         filterChips
@@ -43,6 +65,12 @@ struct TripsScreen: View {
             .navigationTitle("Trips")
             .navigationDestination(for: UUID.self) { id in
                 TripDetailView(tripID: id)
+            }
+            .navigationDestination(for: TripsRoute.self) { route in
+                switch route {
+                case .journeys: JourneysView()
+                case .journey(let id): JourneyDetailView(journeyID: id)
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -213,6 +241,7 @@ struct TripsScreen: View {
         let kinds = TripKind.allCases.filter { k in store.trips.contains { !$0.isRecording && $0.kind == k } }
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                PeriodMenu(period: $period, dates: store.trips.filter { !$0.isRecording }.map(\.date))
                 chip(nil)
                 ForEach(kinds) { chip($0) }
             }
@@ -241,12 +270,13 @@ struct TripsScreen: View {
     // MARK: - Totals
 
     private var totalsSection: some View {
-        let t = store.totals(filter)
+        let t = store.totals(filter, period: period)
         // Mixed totals in metric units; flights in aviation units.
         let units: TripKind = filter ?? .car
         let noun = filter?.plural ?? "Trips"
         let timeLabel = filter?.travelTimeLabel ?? "Travel time"
-        return Section(filter == nil ? "All trips" : "All \(noun.lowercased())") {
+        let title = filter == nil ? "All trips" : "All \(noun.lowercased())"
+        return Section(period == .all ? title : "\(title) · \(period.title)") {
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
                 GridRow {
                     stat(noun, "\(t.count)")
@@ -288,7 +318,7 @@ struct TripsScreen: View {
     private var tripsSection: some View {
         Section {
             if finished.isEmpty {
-                Text(hasFinished ? "No trips of this type yet."
+                Text(hasFinished ? (period == .all ? "No trips of this type yet." : "No trips of this type in \(period.title).")
                      : "No trips yet. Start recording before you leave (or any time on the way). "
                        + "GPS works in Airplane Mode.")
                     .font(.footnote)
@@ -704,4 +734,103 @@ struct ShareSheet: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
+}
+
+/// Year / month filter for trips and journeys.
+enum Period: Hashable {
+    case all
+    case year(Int)
+    case month(Int, Int)            // year, month 1…12
+
+    func contains(_ d: Date) -> Bool {
+        let c = Calendar.current.dateComponents([.year, .month], from: d)
+        switch self {
+        case .all: return true
+        case .year(let y): return c.year == y
+        case .month(let y, let m): return c.year == y && c.month == m
+        }
+    }
+
+    /// Any day of [a, b] in this period (journeys).
+    func overlaps(_ a: Date, _ b: Date) -> Bool {
+        guard self != .all else { return true }
+        let cal = Calendar.current
+        var day = cal.startOfDay(for: a)
+        let last = cal.startOfDay(for: max(a, b))
+        var n = 0
+        while day <= last && n < 400 {
+            if contains(day) { return true }
+            guard let next = cal.date(byAdding: .day, value: 1, to: day) else { break }
+            day = next
+            n += 1
+        }
+        return false
+    }
+
+    private func monthName(_ y: Int, _ m: Int, _ format: String) -> String {
+        let f = DateFormatter()
+        f.dateFormat = format
+        return f.string(from: Calendar.current.date(from: DateComponents(year: y, month: m, day: 1)) ?? Date())
+    }
+
+    var title: String {
+        switch self {
+        case .all: return "All time"
+        case .year(let y): return String(y)
+        case .month(let y, let m): return monthName(y, m, "LLLL yyyy")
+        }
+    }
+
+    var short: String {
+        switch self {
+        case .all: return "All time"
+        case .year(let y): return String(y)
+        case .month(let y, let m): return monthName(y, m, "LLL yyyy")
+        }
+    }
+}
+
+/// Calendar chip: All time / a year / a month of a year (only those with trips).
+struct PeriodMenu: View {
+    @Binding var period: Period
+    let dates: [Date]
+
+    private struct YM: Hashable { let y: Int; let m: Int }
+
+    var body: some View {
+        let cal = Calendar.current
+        let pairs = Set(dates.map { d -> YM in
+            let c = cal.dateComponents([.year, .month], from: d)
+            return YM(y: c.year ?? 0, m: c.month ?? 0)
+        })
+        let years = Array(Set(pairs.map(\.y))).sorted(by: >)
+        let on = period != .all
+        Menu {
+            Button { period = .all } label: { menuLabel("All time", period == .all) }
+            ForEach(years, id: \.self) { y in
+                Menu(String(y)) {
+                    Button { period = .year(y) } label: { menuLabel("All of \(String(y))", period == .year(y)) }
+                    ForEach(pairs.filter { $0.y == y }.map(\.m).sorted(by: >), id: \.self) { m in
+                        Button { period = .month(y, m) } label: { menuLabel(Period.month(y, m).title, period == .month(y, m)) }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "calendar")
+                Text(period.short)
+            }
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .foregroundColor(on ? .white : .primary)
+            .background(on ? Color.accentColor : Color(.secondarySystemGroupedBackground))
+            .clipShape(Capsule())
+        }
+    }
+
+    @ViewBuilder
+    private func menuLabel(_ text: String, _ selected: Bool) -> some View {
+        if selected { Label(text, systemImage: "checkmark") } else { Text(text) }
+    }
 }

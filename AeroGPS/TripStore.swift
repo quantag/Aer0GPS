@@ -446,11 +446,11 @@ final class TripStore: ObservableObject {
         var countries = 0
     }
 
-    /// Totals over all trips of one type, or of every trip when `kind` is nil.
-    func totals(_ kind: TripKind?) -> Totals {
+    /// Totals over all trips of one type (every trip when `kind` is nil) in a period.
+    func totals(_ kind: TripKind?, period: Period = .all) -> Totals {
         var t = Totals()
         var airports = Set<String>(), countries = Set<String>()
-        for trip in trips where kind == nil || trip.kind == kind {
+        for trip in trips where (kind == nil || trip.kind == kind) && !trip.isRecording && period.contains(trip.date) {
             let s = trip.stats
             t.count += 1
             t.travelTime += trip.travelTime ?? 0
