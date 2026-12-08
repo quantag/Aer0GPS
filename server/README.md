@@ -59,3 +59,8 @@ sudo cp backup-photos.sh /opt/aerogps-api/
 ```
 
 Local run: `ORS_API_KEY=… ALLOWED_ORIGINS=http://localhost:8000 uvicorn app:app --port 8085`.
+
+
+## Music for journey videos
+
+`POST /api/video/music` (multipart: `video`, `music`, `duration`) adds a music track (AAC) to a journey video made in the browser, for browsers that can't encode AAC (iPhones, Chrome on Linux). ffmpeg loops/cuts and fades the music; the files are deleted after the answer is sent. Signed-in users are limited per account, others per IP (`MUSIC_RATE_LIMIT`, default 30 per hour).

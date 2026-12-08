@@ -3,7 +3,8 @@
 //
 // Everything is drawn on one <canvas> by render(t), a pure function of the time t (seconds),
 // so the same animation can later be encoded to a video frame by frame.
-import * as M from "./model.js?v=202612082005";
+import * as M from "./model.js?v=202612082012";
+import { API_BASE } from "./api-config.js?v=202612082012";
 
 const TILE = 256;
 const TILE_URL = (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
@@ -634,7 +635,7 @@ export async function loadMusic(file) {
   const ctx = new (window.AudioContext || window.webkitAudioContext)();
   try {
     const buffer = await ctx.decodeAudioData(await file.arrayBuffer());
-    return { buffer, name: file.name.replace(/\.[a-z0-9]+$/i, "") };
+    return { buffer, file, name: file.name.replace(/\.[a-z0-9]+$/i, "") };
   } finally { ctx.close && ctx.close(); }
 }
 
@@ -657,19 +658,69 @@ async function renderMusic(music, duration, sampleRate = 48000) {
   return off.startRendering();
 }
 
+// Safari and every iPhone browser (WebKit): their AAC output doesn't always play everywhere.
+const WEBKIT = /AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Edg\//.test(navigator.userAgent);
+
+/** AAC (plays on every phone and in every app). Opus in MP4 is silent on iPhones, so it isn't used. */
 async function audioConfig(sampleRate) {
-  if (typeof AudioEncoder === "undefined") return null;
-  for (const [codec, muxCodec] of [["mp4a.40.2", "aac"], ["opus", "opus"]]) {
-    const c = { codec, sampleRate, numberOfChannels: 2, bitrate: 192_000 };
-    try { if ((await AudioEncoder.isConfigSupported(c)).supported) return { config: c, muxCodec }; } catch { /* next */ }
-  }
+  if (WEBKIT || typeof AudioEncoder === "undefined") return null;
+  const c = { codec: "mp4a.40.2", sampleRate, numberOfChannels: 2, bitrate: 192_000 };
+  try { if ((await AudioEncoder.isConfigSupported(c)).supported) return { config: c, muxCodec: "aac" }; } catch { /* no */ }
   return null;
 }
 
-/** Can this browser put music into the MP4? */
-export async function canAddMusic() { return !!(await audioConfig(48000)); }
+/** 16-bit stereo WAV of an AudioBuffer. */
+function wav(buf) {
+  const n = buf.length, out = new DataView(new ArrayBuffer(44 + n * 4));
+  const str = (o, t) => { for (let i = 0; i < t.length; i++) out.setUint8(o + i, t.charCodeAt(i)); };
+  str(0, "RIFF"); out.setUint32(4, 36 + n * 4, true); str(8, "WAVE"); str(12, "fmt ");
+  out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 2, true);
+  out.setUint32(24, buf.sampleRate, true); out.setUint32(28, buf.sampleRate * 4, true);
+  out.setUint16(32, 4, true); out.setUint16(34, 16, true); str(36, "data"); out.setUint32(40, n * 4, true);
+  const L = buf.getChannelData(0), R = buf.getChannelData(buf.numberOfChannels > 1 ? 1 : 0);
+  for (let i = 0, o = 44; i < n; i++, o += 4) {
+    out.setInt16(o, Math.max(-1, Math.min(1, L[i])) * 0x7fff, true);
+    out.setInt16(o + 2, Math.max(-1, Math.min(1, R[i])) * 0x7fff, true);
+  }
+  return new Blob([out], { type: "audio/wav" });
+}
 
-export async function makeVideo(story, { width = 1080, height = 1920, fps = 30, onProgress, signal, music = null } = {}) {
+/** Browsers without an AAC encoder: our server puts the music in (ffmpeg); nothing is kept there. */
+async function addMusicOnServer(video, music, duration) {
+  const fd = new FormData();
+  fd.append("video", video, "journey.mp4");
+  // A small audio file goes as it is; anything else (a video, a huge file) as the soundtrack already made here.
+  const small = /^audio\//.test(music.file.type) && music.file.size < 20 * 1048576;
+  if (small) fd.append("music", music.file, music.file.name || "music");
+  else fd.append("music", wav(await renderMusic(music, duration, 44100)), "music.wav");
+  fd.append("duration", String(duration));
+  let r;
+  try { r = await fetch(`${API_BASE}/video/music`, { method: "POST", body: fd }); }
+  catch { throw new Error("the server can't be reached"); }
+  if (!r.ok) {
+    let d = ""; try { d = (await r.json()).detail || ""; } catch { /* not JSON */ }
+    throw new Error(d || `server error ${r.status}`);
+  }
+  return r.blob();
+}
+
+export async function makeVideo(story, opts = {}) {
+  const { music = null, fps = 30, onProgress, onStage } = opts;
+  const audio = music ? await audioConfig(48000) : null;
+  if (!music || audio) return encodeVideo(story, { ...opts, music, audio });
+  const silent = await encodeVideo(story, { ...opts, music: null, audio: null, onProgress: (f) => onProgress && onProgress(f * 0.9) });
+  onStage && onStage("Adding the music…");
+  try {
+    const blob = await addMusicOnServer(silent, music, (Math.ceil(story.duration * fps) + fps) / fps);
+    onProgress && onProgress(1);
+    return blob;
+  } catch (e) {
+    window.alert(`Couldn't add the music (${e.message}). Your video is ready without music.`);
+    return silent;
+  }
+}
+
+async function encodeVideo(story, { width = 1080, height = 1920, fps = 30, onProgress, signal, music = null, audio = null } = {}) {
   const { Muxer, ArrayBufferTarget } = await import("../vendor/mp4-muxer/mp4-muxer.mjs");
   let config = null;
   for (const codec of ["avc1.640033", "avc1.640028", "avc1.4d0033", "avc1.42003e"]) {
@@ -679,8 +730,6 @@ export async function makeVideo(story, { width = 1080, height = 1920, fps = 30, 
   if (!config) throw new Error("This browser can't encode H.264 video.");
 
   const frames = Math.ceil(story.duration * fps) + fps;          // + 1 s on the last frame
-  const audio = music ? await audioConfig(48000) : null;
-  if (music && !audio) throw new Error("This browser can't add music to videos. Try Chrome or Edge on a computer.");
   const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: "avc", width, height, frameRate: fps },
     ...(audio ? { audio: { codec: audio.muxCodec, sampleRate: 48000, numberOfChannels: 2 } } : {}),
     fastStart: "in-memory", firstTimestampBehavior: "offset" });
@@ -852,9 +901,10 @@ export async function openPlayer(title, loadTrips, opts = {}) {
     pause();
     abort = new AbortController();
     make.hidden = false;
+    make.querySelector("b").textContent = "Making video…";
     const bar = make.querySelector(".pprog div"), pct = make.querySelector('[data-r="pct"]');
     try {
-      const blob = await makeVideo(story, { music, signal: abort.signal, onProgress: (f) => { bar.style.width = `${f * 100}%`; pct.textContent = `${Math.round(f * 100)}%`; } });
+      const blob = await makeVideo(story, { music, signal: abort.signal, onStage: (txt) => { make.querySelector("b").textContent = txt; }, onProgress: (f) => { bar.style.width = `${f * 100}%`; pct.textContent = `${Math.round(f * 100)}%`; } });
       showDone(blob);
     } catch (e) {
       if (e.name !== "AbortError") { console.error(e); window.alert(`Couldn't make the video: ${e.message || e}`); }
@@ -878,7 +928,6 @@ export async function openPlayer(title, loadTrips, opts = {}) {
     if (!f) return;
     mbtn.disabled = true; mbtn.textContent = "🎵 Loading…";
     try {
-      if (!(await canAddMusic())) window.alert("Music plays in the preview, but this browser can't put it into the video file. To make a video with music, use Chrome or Edge on a computer.");
       music = await loadMusic(f);
       if (playing) startMusic();
     } catch (e) {

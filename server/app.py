@@ -24,6 +24,7 @@ Run: uvicorn app:app --host 127.0.0.1 --port 8085
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import threading
@@ -36,7 +37,13 @@ import logging
 import httpx
 import jwt
 from cryptography.x509 import load_pem_x509_certificate
-from fastapi import Depends, FastAPI, Header, HTTPException
+import shutil
+import tempfile
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -329,3 +336,48 @@ def health():
 
 
 app.include_router(photos.make_router(photo_user))
+
+
+# ---------------------------------------------------------------- music for journey videos
+
+MUSIC_RATE_LIMIT = int(os.environ.get("MUSIC_RATE_LIMIT", "30"))
+MUSIC_MAX_VIDEO = 300 * 1024 * 1024
+MUSIC_MAX_AUDIO = 60 * 1024 * 1024
+
+
+async def _save(upload: UploadFile, path: Path, limit: int, what: str):
+    size = 0
+    with open(path, "wb") as f:
+        while chunk := await upload.read(1024 * 1024):
+            size += len(chunk)
+            if size > limit:
+                raise HTTPException(413, f"The {what} is too large.")
+            f.write(chunk)
+
+
+@app.post("/api/video/music")
+async def video_music(request: Request, video: UploadFile = File(...), music: UploadFile = File(...),
+                      duration: float = Form(...), authorization: str = Header(default="")):
+    """Adds a music track to a journey video made in the browser (for browsers that can't encode AAC,
+    e.g. on iPhones). Nothing is kept: the result is sent back and the files are deleted."""
+    who = _signed_in(authorization) if authorization else f"ip:{request.client.host if request.client else '?'}"
+    _limit(who, "music", MUSIC_RATE_LIMIT, "videos with music")
+    if not photos.videos.AVAILABLE:
+        raise HTTPException(503, "Music can't be added right now.")
+    if not 1 <= duration <= 600:
+        raise HTTPException(400, "Unexpected video length.")
+    tmp = Path(tempfile.mkdtemp(prefix="aerogps-music-"))
+    try:
+        v, m, out = tmp / "video.mp4", tmp / "music", tmp / "out.mp4"
+        await _save(video, v, MUSIC_MAX_VIDEO, "video")
+        await _save(music, m, MUSIC_MAX_AUDIO, "music file")
+        try:
+            await asyncio.to_thread(photos.videos.add_music, v, m, out, duration)
+        except (ValueError, OSError, photos.videos.subprocess.TimeoutExpired) as e:
+            log.warning("Adding music failed: %s", e)
+            raise HTTPException(415, "Couldn't read the sound of the music file. Try an MP3, M4A or WAV file.") from e
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    return FileResponse(out, media_type="video/mp4", filename="journey.mp4",
+                        background=BackgroundTask(shutil.rmtree, tmp, ignore_errors=True))

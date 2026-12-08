@@ -135,3 +135,16 @@ def convert(src: Path, out_mp4: Path, out_poster: Path, p: dict) -> dict:
               "-frames:v", "1", "-q:v", "2", str(out_poster)])
     q = probe(out_mp4)
     return {"duration": round(q["duration"], 2), "width": q["width"], "height": q["height"]}
+
+
+def add_music(video: Path, music: Path, out: Path, duration: float, fade_in: float = 0.4, fade_out: float = 2.0):
+    """Journey video (no sound) + a music file (or a video whose sound is wanted) → MP4 with AAC sound.
+    The music is looped or cut to the video's length and faded in and out; the pictures are copied as they are."""
+    d = max(1.0, duration)
+    af = f"afade=t=in:st=0:d={fade_in:.2f},afade=t=out:st={max(0.0, d - fade_out):.2f}:d={fade_out:.2f}"
+    with _slots:
+        _run([FFMPEG, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+              "-i", str(video), "-stream_loop", "-1", "-i", str(music),
+              "-map", "0:v:0", "-map", "1:a:0", "-map_metadata", "-1",
+              "-c:v", "copy", "-af", af, "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "48000",
+              "-t", f"{d:.3f}", "-movflags", "+faststart", str(out)])
