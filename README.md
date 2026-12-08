@@ -333,7 +333,10 @@ with only a local time are read in the trip's starting time zone). The record
 `users/{uid}/trips/{tripId}/photos/{id}` holds URL, thumbnail, time, position, how it was
 placed and the caption; shared trips and journeys can read their photos (`firestore.rules`).
 Photo strip, map pins, viewer with caption and delete; the journey page shows the photos of
-all its trips (`js/photos.js`).
+all its trips (`js/photos.js`). In the journey animation and video (**📷 Photos** switch in the
+player, on when there are photos), the vehicle stops where each photo was taken (by its time on
+the track, else its position) and the photo pops up as a polaroid with caption and time; at
+most 14 photos, ~2.3 s each.
 
 **Before uploading** a changed website, run `scripts/web-version.sh`: it stamps a new
 version on the script URLs (`trips.html` and the imports between `js/*.js`), so browsers

@@ -2,13 +2,13 @@
 // Firestore (users/{uid}/trips, points in users/{uid}/trips/{id}/chunks), show one trip with map,
 // statistics, notes and chart, and download it as Complete GPX. Complete GPX files can also be opened
 // locally without signing in.
-import * as M from "./model.js?v=202612081800";
-import { firebaseConfig } from "./firebase-config.js?v=202612081800";
-import { openPlayer } from "./player.js?v=202612081800";
-import { openImporter } from "./importer.js?v=202612081800";
-import { API_BASE } from "./api-config.js?v=202612081800";
-import * as Edit from "./editor.js?v=202612081800";
-import * as Photos from "./photos.js?v=202612081800";
+import * as M from "./model.js?v=202612081830";
+import { firebaseConfig } from "./firebase-config.js?v=202612081830";
+import { openPlayer } from "./player.js?v=202612081830";
+import { openImporter } from "./importer.js?v=202612081830";
+import { API_BASE } from "./api-config.js?v=202612081830";
+import * as Edit from "./editor.js?v=202612081830";
+import * as Photos from "./photos.js?v=202612081830";
 
 const SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
 const $ = (id) => document.getElementById(id);
@@ -862,8 +862,11 @@ function renderJourneyView(j, trips, pub) {
   };
   const playURL = (sid) => `${location.origin}${location.pathname}#/s/${sid}/play`;
   if ($("jplay")) $("jplay").onclick = () => openPlayer(j.name, async () => {
-    const pts = await Promise.all(trips.map((t) => (t.stats.pointCount ? loadPoints(t) : Promise.resolve([]))));
-    return trips.map((t, i) => ({ ...t, points: pts[i] }));
+    const [pts, photos] = await Promise.all([
+      Promise.all(trips.map((t) => (t.stats.pointCount ? loadPoints(t) : Promise.resolve([])))),
+      Promise.all(trips.map((t) => tripPhotos(t).catch(() => []))),
+    ]);
+    return trips.map((t, i) => ({ ...t, points: pts[i], photos: photos[i] }));
   }, {
     link: async () => {
       if (pub) return playURL(pub.shareId);

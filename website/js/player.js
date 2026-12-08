@@ -3,7 +3,7 @@
 //
 // Everything is drawn on one <canvas> by render(t), a pure function of the time t (seconds),
 // so the same animation can later be encoded to a video frame by frame.
-import * as M from "./model.js?v=202612081800";
+import * as M from "./model.js?v=202612081830";
 
 const TILE = 256;
 const TILE_URL = (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
@@ -17,6 +17,7 @@ const merc = (lat, lon) => {
 };
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);       // easeInOutCubic
 const easeOut = (t) => 1 - (1 - t) ** 3;
+const easeOutBack = (t) => { const c = 1.4; return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 
@@ -214,12 +215,12 @@ export function buildStory(title, trips, opts = {}) {
     // Track in Mercator, downsampled, with cumulative length.
     const pts = (t.points || []).filter((p) => p.hAcc >= 0 && p.hAcc <= 1000);
     const step = Math.max(1, Math.floor(pts.length / 1500));
-    const line = [];
-    for (let i = 0; i < pts.length; i += step) line.push(merc(pts[i].lat, pts[i].lon));
-    if (pts.length && (pts.length - 1) % step) line.push(merc(pts.at(-1).lat, pts.at(-1).lon));
+    const line = [], times = [];
+    for (let i = 0; i < pts.length; i += step) { line.push(merc(pts[i].lat, pts[i].lon)); times.push(pts[i].t); }
+    if (pts.length && (pts.length - 1) % step) { line.push(merc(pts.at(-1).lat, pts.at(-1).lon)); times.push(pts.at(-1).t); }
     if (line.length < 2) {                                   // no track: straight line between airports
       const a = M.fromAirport(t), b = M.toAirport(t);
-      if (a && b) { line.length = 0; for (const [la, lo] of M.greatCircle([a.lat, a.lon], [b.lat, b.lon], 48)) line.push(merc(la, lo)); }
+      if (a && b) { line.length = 0; times.length = 0; for (const [la, lo] of M.greatCircle([a.lat, a.lon], [b.lat, b.lon], 48)) line.push(merc(la, lo)); }
     }
     const cum = [0];
     for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
@@ -227,7 +228,7 @@ export function buildStory(title, trips, opts = {}) {
     const from = (M.fromAirport(t) && (M.fromAirport(t).city || M.fromAirport(t).name)) || t.from;
     const to = (M.toAirport(t) && (M.toAirport(t).city || M.toAirport(t).name)) || t.to;
     return {
-      t, line, cum, len: cum.at(-1) || 0, km, color: M.KINDS[t.kind].color, vehicle: vehicleOf(t),
+      t, line, times, cum, len: cum.at(-1) || 0, km, color: M.KINDS[t.kind].color, vehicle: vehicleOf(t),
       label: `${vehicleOf(t) === "bus" ? "🚌" : M.KINDS[t.kind].emoji} ${from && to ? `${from} → ${to}` : M.route(t)}`,
       sub: [M.dateText(M.tripDate(t)), km >= 1 ? `${M.group(km)} km` : null].filter(Boolean).join(" · "),
     };
@@ -261,6 +262,43 @@ export function buildStory(title, trips, opts = {}) {
   };
   const allBounds = bounds(legs.map((l) => l.line));
 
+  // Photos: where along its trip each one was taken (fraction of the track). By time on the
+  // track when it was taken during the trip, else by the nearest point to its position;
+  // photos taken after the trip ended show at its end (with the stay that follows).
+  const images = opts.images || new Map();
+  const shown = [];
+  if (opts.photos) {
+    for (const l of legs) {
+      l.photos = [];
+      for (const ph of l.t.photos || []) {
+        const img = images.get(ph.url);
+        if (!img || !img.naturalWidth) continue;
+        const when = ph.takenAt ? Date.parse(ph.takenAt) / 1000 : NaN;
+        let f = null;
+        if (l.times.length && !isNaN(when) && when >= l.times[0] && when <= l.times.at(-1)) {
+          let lo = 0, hi = l.times.length - 1;
+          while (lo < hi) { const m = (lo + hi) >> 1; if (l.times[m] < when) lo = m + 1; else hi = m; }
+          f = l.len ? l.cum[lo] / l.len : 0;
+        } else if (ph.lat != null) {
+          const q = merc(ph.lat, ph.lon);
+          let best = 0, bd = Infinity;
+          l.line.forEach((p, k) => { const d = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2; if (d < bd) { bd = d; best = k; } });
+          f = l.len ? l.cum[best] / l.len : 0;
+        } else if (!isNaN(when)) f = l.times.length && when < l.times[0] ? 0 : 1;
+        if (f != null) l.photos.push({ ph, img, f: clamp(f, 0, 1) });
+      }
+      l.photos.sort((a, b) => a.f - b.f);
+      shown.push(...l.photos);
+    }
+    // At most MAX_PHOTOS in the whole story, spread evenly.
+    const MAX_PHOTOS = 14;
+    if (shown.length > MAX_PHOTOS) {
+      const keep = new Set(Array.from({ length: MAX_PHOTOS }, (_, k) => shown[Math.round((k * (shown.length - 1)) / (MAX_PHOTOS - 1))]));
+      for (const l of legs) l.photos = l.photos.filter((x) => keep.has(x));
+    }
+  }
+  const PHOTO_HOLD = 2.3;
+
   // Timeline: [{type, start, end, ...}]
   const seq = [];
   let T = 0;
@@ -268,7 +306,14 @@ export function buildStory(title, trips, opts = {}) {
   add("intro", 2.4);
   legs.forEach((l, i) => {
     add("fly", i ? 1.3 : 1.5, { leg: i });
-    add("travel", clamp(2.2 + Math.log10(1 + l.km) * 1.1, 2.6, 6.5), { leg: i });
+    const total = clamp(2.2 + Math.log10(1 + l.km) * 1.1, 2.6, 6.5);
+    let f0 = 0;
+    for (const x of l.photos || []) {                    // travel to each photo, stop, show it
+      if (x.f > f0 + 0.02) add("travel", Math.max(0.6, total * (x.f - f0)), { leg: i, f0, f1: x.f });
+      f0 = Math.max(f0, x.f);
+      add("photo", PHOTO_HOLD, { leg: i, f: f0, photo: x });
+    }
+    if (f0 < 0.999) add("travel", Math.max(0.6, total * (1 - f0)), { leg: i, f0, f1: 1 });
     const next = legs[i + 1];
     if (next) {
       const gap = (M.tripDate(next.t) - (l.t.stats.lastFix || M.tripDate(l.t))) / 1000;
@@ -278,12 +323,14 @@ export function buildStory(title, trips, opts = {}) {
       } else add("pause", 0.35, { leg: i });
     }
   });
-  // Keep the story short (about 40 s, good for TikTok/Reels): squeeze the middle part.
-  const budget = 40 - 2.4;
-  if (T - 2.4 > budget) {
-    const k = budget / (T - 2.4);
+  // Keep the story short (about 40 s plus the photos, good for TikTok/Reels): squeeze the
+  // middle part, but never the photos.
+  const photoTime = seq.filter((x) => x.type === "photo").length * PHOTO_HOLD;
+  const budget = 40 - 2.4, moving = T - 2.4 - photoTime;
+  if (moving > budget) {
+    const k = budget / moving;
     T = 2.4;
-    for (const x of seq.slice(1)) { const d = (x.end - x.start) * k; x.start = T; x.end = T + d; T += d; }
+    for (const x of seq.slice(1)) { const d = (x.end - x.start) * (x.type === "photo" ? 1 : k); x.start = T; x.end = T + d; T += d; }
   }
   add("outroFly", 1.6);
   add("outro", 3.6);
@@ -313,7 +360,7 @@ export function buildStory(title, trips, opts = {}) {
       return { mx: lerp(A.mx, B.mx, e), my: lerp(A.my, B.my, e), z };
     };
     if (seg.type === "fly") cam = flyCam(seg.leg ? legCam(seg.leg - 1) : camAll, legCam(seg.leg), u);
-    else if (seg.type === "travel" || seg.type === "stay" || seg.type === "pause") cam = legCam(seg.leg);
+    else if (seg.type === "travel" || seg.type === "photo" || seg.type === "stay" || seg.type === "pause") cam = legCam(seg.leg);
     else if (seg.type === "outroFly") cam = flyCam(legs.length ? legCam(legs.length - 1) : camAll, camAll, u);
     return cam;
   }
@@ -332,8 +379,8 @@ export function buildStory(title, trips, opts = {}) {
 
     // Trails
     const curLeg = seg.leg ?? (seg.type.startsWith("outro") ? legs.length : -1);
-    const travelling = seg.type === "travel";
-    const frac = travelling ? ease(u) : seg.type === "fly" ? 0 : 1;
+    const travelling = seg.type === "travel" || seg.type === "photo";
+    const frac = seg.type === "travel" ? lerp(seg.f0 ?? 0, seg.f1 ?? 1, ease(u)) : seg.type === "photo" ? seg.f : seg.type === "fly" ? 0 : 1;
     ctx.lineCap = "round"; ctx.lineJoin = "round";
     const stroke = (l, upto, width, color, alpha = 1) => {
       ctx.beginPath();
@@ -404,11 +451,13 @@ export function buildStory(title, trips, opts = {}) {
         `${legs.length} trip${legs.length > 1 ? "s" : ""} · ${days} day${days > 1 ? "s" : ""}` +
         (st.countries.size ? ` · ${st.countries.size} countr${st.countries.size > 1 ? "ies" : "y"}` : "")]);
     }
+    if (seg.type === "photo") drawPhoto(ctx, W, H, L, seg.photo, u);
+
     // Brand, under the trip card (still in the free area).
     halo(ctx, "AeroGPS · aerogps.site", L.left + 4 * s, H - L.bottom + 16 * s, 11 * s, "rgba(17,29,54,.85)", "700");
   }
 
-  return { duration, render, cameraAt, seq, empty: !legs.length };
+  return { duration, render, cameraAt, seq, empty: !legs.length, photoCount: seq.filter((x) => x.type === "photo").length };
 }
 
 // ---------- Drawing helpers ----------
@@ -433,6 +482,40 @@ function card(ctx, x, y, w, h, s, alpha, body) {
   roundRect(ctx, x, y, w, h, 14 * s); ctx.fillStyle = "rgba(255,255,255,.96)"; ctx.fill();
   ctx.restore();
   ctx.save(); ctx.globalAlpha = alpha; body(x + 16 * s, y); ctx.restore();
+}
+
+/** A photo popping up as a polaroid in the free area, with caption and time. u: 0…1 of its hold. */
+function drawPhoto(ctx, W, H, L, x, u) {
+  const s = L.s, img = x.img, ph = x.ph;
+  const k = u < 0.18 ? easeOutBack(u / 0.18) : u > 0.86 ? 1 - ease((u - 0.86) / 0.14) : 1;
+  if (k <= 0) return;
+  const free = W - L.left - L.rightButtons, top = L.top + L.topCardH + 18 * s, bottom = H - L.bottom - L.legCardH - 18 * s;
+  const maxW = free * 0.86, maxH = (bottom - top) * 0.9;
+  const cap = ph.caption || "";
+  const when = ph.takenAt ? new Date(ph.takenAt).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  const pad = 10 * s, capH = (cap ? 46 : 30) * s;
+  const ar = img.naturalWidth / img.naturalHeight;
+  let iw = maxW - 2 * pad, ih = iw / ar;
+  if (ih > maxH - pad - capH) { ih = maxH - pad - capH; iw = ih * ar; }
+  const cw = iw + 2 * pad, ch = ih + pad + capH;
+  const cx = L.left + free / 2, cy = (top + bottom) / 2;
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, k * 1.4);
+  ctx.translate(cx, cy);
+  ctx.rotate(((ph.id ? ph.id.charCodeAt(0) % 7 : 3) - 3) * 0.012);           // a slight, stable tilt
+  ctx.scale(0.6 + 0.4 * k, 0.6 + 0.4 * k);
+  ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 24 * s; ctx.shadowOffsetY = 8 * s;
+  ctx.fillStyle = "#fff"; roundRect(ctx, -cw / 2, -ch / 2, cw, ch, 6 * s); ctx.fill();
+  ctx.shadowColor = "transparent";
+  ctx.drawImage(img, -iw / 2, -ch / 2 + pad, iw, ih);
+  ctx.textAlign = "center";
+  const ty = -ch / 2 + pad + ih;
+  if (cap) {
+    text(ctx, cap, 0, ty + 22 * s, 15 * s, "700", "#111d36", cw - 24 * s);
+    text(ctx, `📷 ${when}`, 0, ty + 39 * s, 11 * s, "500", "#56627f", cw - 24 * s);
+  } else text(ctx, `📷 ${when}`, 0, ty + 20 * s, 12 * s, "600", "#56627f", cw - 24 * s);
+  ctx.textAlign = "left";
+  ctx.restore();
 }
 
 function halo(ctx, str, x, y, size, color, weight = "600") {
@@ -553,6 +636,7 @@ export async function openPlayer(title, loadTrips, opts = {}) {
   el.innerHTML = `<div class="pstage"><canvas></canvas><div class="pmsg">Preparing…</div></div>
     <div class="pbar"><button class="pbtn" data-a="play" aria-label="Play">▶</button>
       <div class="ptrack"><div class="pfill"></div></div>
+      <button class="pvid ghost2" data-a="photos" hidden title="Show the photos taken on the way">📷 Photos</button>
       ${opts.link ? '<button class="pvid ghost2" data-a="link" disabled>🔗 Link</button>' : ""}
       <button class="pvid" data-a="video" disabled>⤓ Video</button>
       <button class="pbtn" data-a="close" aria-label="Close">✕</button></div>
@@ -684,7 +768,33 @@ export async function openPlayer(title, loadTrips, opts = {}) {
   try {
     const trips = await loadTrips();
     if (closed) return;
-    story = buildStory(title, trips);
+    // Photos of the trips: load them before playing (same-origin, so the video can use them).
+    const urls = [...new Set(trips.flatMap((t) => (t.photos || []).map((p) => p.url)))];
+    const images = new Map();
+    if (urls.length) {
+      msg.textContent = "Loading photos…";
+      await Promise.all(urls.map((u) => new Promise((res) => {
+        const im = new Image();
+        im.crossOrigin = "anonymous";
+        im.onload = () => { images.set(u, im); res(); };
+        im.onerror = () => res();
+        im.src = u;
+        setTimeout(res, 15000);
+      })));
+      if (closed) return;
+    }
+    let withPhotos = images.size > 0;
+    const pbtn = el.querySelector('[data-a="photos"]');
+    const rebuild = () => {
+      story = buildStory(title, trips, { photos: withPhotos, images });
+      pbtn.classList.toggle("on", withPhotos);
+      pbtn.textContent = withPhotos ? `📷 Photos ${story.photoCount}` : "📷 Photos off";
+    };
+    rebuild();
+    if (images.size) {
+      pbtn.hidden = false;
+      pbtn.onclick = () => { withPhotos = !withPhotos; const was = playing; pause(); t = 0; rebuild(); draw(); if (was) play(); };
+    }
     if (story.empty) { msg.textContent = "These trips have no track to show yet."; return; }
     msg.hidden = true;
     vbtn.disabled = false;

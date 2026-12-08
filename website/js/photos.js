@@ -3,8 +3,8 @@
 //   users/{uid}/trips/{tripId}/photos/{photoId}
 //   {url, thumb, width, height, takenAt, lat, lon, alt, placed: "gps"|"track"|null, caption, created, bytes}
 // Shared trips and journeys show their photos (see firestore.rules).
-import * as M from "./model.js?v=202612081800";
-import { API_BASE } from "./api-config.js?v=202612081800";
+import * as M from "./model.js?v=202612081830";
+import { API_BASE } from "./api-config.js?v=202612081830";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -64,7 +64,10 @@ export function positionAt(points, when) {
 
 /** The record for an uploaded photo: time in UTC, position from its GPS or from the track. */
 export function place(trip, points, info) {
-  let when = info.takenAt ? new Date(info.takenAt) : info.takenLocal ? localToUTC(info.takenLocal, tripZone(trip)) : null;
+  // A local time is read in the time zone of where the photo was taken (its GPS), else where the trip started.
+  const here = info.lat != null ? M.nearestAirport(info.lat, info.lon, 400) : null;
+  const zone = (here && here.tz) || tripZone(trip);
+  let when = info.takenAt ? new Date(info.takenAt) : info.takenLocal ? localToUTC(info.takenLocal, zone) : null;
   if (when && isNaN(when)) when = null;
   const rec = { url: info.url, thumb: info.thumb, width: info.width || null, height: info.height || null, bytes: info.bytes || 0,
     takenAt: when ? M.isoSec(when) : null, caption: "", created: M.isoSec(new Date()), lat: null, lon: null, alt: null, placed: null };

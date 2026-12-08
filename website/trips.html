@@ -234,6 +234,7 @@
   .pbtn:hover { background: #e9eff9; }
   .pvid { height: 44px; border-radius: 22px; border: 0; background: #6fa8ff; color: #08111f; font-weight: 700; padding: 0 16px; cursor: pointer; flex: none; }
   .pvid.ghost2 { background: #fff; color: #111d36; }
+  .pvid.ghost2[data-a="photos"]:not(.on) { background: rgba(255,255,255,.2); color: #fff; }
   .pvid:disabled { opacity: .5; cursor: default; }
   .pmake { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(5,10,22,.6); }
   .pmk { background: var(--card); color: var(--text); border-radius: 16px; padding: 20px 22px; width: min(320px, 90vw); display: grid; gap: 10px; }
@@ -376,6 +377,6 @@
 <footer><a href="/">AeroGPS</a> · <a href="support.html">Support</a> · <a href="privacy.html">Privacy</a></footer>
 
 <script src="vendor/leaflet/leaflet.js"></script>
-<script type="module" src="js/trips.js?v=202612081800"></script>
+<script type="module" src="js/trips.js?v=202612081830"></script>
 </body>
 </html>
