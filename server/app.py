@@ -5,6 +5,7 @@ Two small jobs the browser can't do itself:
 * POST /api/import/resolve  {"url": "https://maps.app.goo.gl/…"}
   Expands a Google Maps short link (only Google hosts are ever contacted) and reads the
   places and the travel mode of a directions link. Places without coordinates are geocoded.
+* /api/photos …  photo upload, deletion and usage (see photos.py)
 * POST /api/import/route    {"profile": "driving-car", "coordinates": [[lon, lat], …]}
   Asks OpenRouteService for the route: geometry with elevation, distance, duration and the
   duration of each step (used to simulate realistic speeds).
@@ -38,6 +39,8 @@ from cryptography.x509 import load_pem_x509_certificate
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+
+import photos
 
 ORS_API_KEY = os.environ.get("ORS_API_KEY", "")
 ORS_BASE = os.environ.get("ORS_BASE", "https://api.heigit.org/openrouteservice")   # formerly api.openrouteservice.org
@@ -91,21 +94,36 @@ def verify_firebase_token(token: str) -> str:
         raise HTTPException(401, "Sign in again.") from e
 
 
-_hits: dict[str, deque] = defaultdict(deque)
+_hits: dict[tuple[str, str], deque] = defaultdict(deque)
 _hits_lock = threading.Lock()
+PHOTO_RATE_LIMIT = int(os.environ.get("PHOTO_RATE_LIMIT", "1000"))
+
+
+def _signed_in(authorization: str) -> str:
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Sign in first.")
+    return verify_firebase_token(authorization[7:].strip())
+
+
+def _limit(uid: str, bucket: str, n: int, what: str):
+    with _hits_lock:
+        q, now = _hits[(uid, bucket)], time.time()
+        while q and q[0] < now - 3600:
+            q.popleft()
+        if len(q) >= n:
+            raise HTTPException(429, f"Too many {what} in the last hour. Try again later.")
+        q.append(now)
 
 
 def user(authorization: str = Header(default="")) -> str:
-    if not authorization.startswith("Bearer "):
-        raise HTTPException(401, "Sign in first.")
-    uid = verify_firebase_token(authorization[7:].strip())
-    with _hits_lock:
-        q, now = _hits[uid], time.time()
-        while q and q[0] < now - 3600:
-            q.popleft()
-        if len(q) >= RATE_LIMIT:
-            raise HTTPException(429, "Too many imports in the last hour. Try again later.")
-        q.append(now)
+    uid = _signed_in(authorization)
+    _limit(uid, "import", RATE_LIMIT, "imports")
+    return uid
+
+
+def photo_user(authorization: str = Header(default="")) -> str:
+    uid = _signed_in(authorization)
+    _limit(uid, "photos", PHOTO_RATE_LIMIT, "photo requests")
     return uid
 
 
@@ -307,4 +325,7 @@ def _ors_error(r: httpx.Response) -> str:
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "routing": bool(ORS_API_KEY)}
+    return {"ok": True, "routing": bool(ORS_API_KEY), "photos": True, "heic": photos.HEIF}
+
+
+app.include_router(photos.make_router(photo_user))
