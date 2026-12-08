@@ -2,11 +2,12 @@
 // Firestore (users/{uid}/trips, points in users/{uid}/trips/{id}/chunks), show one trip with map,
 // statistics, notes and chart, and download it as Complete GPX. Complete GPX files can also be opened
 // locally without signing in.
-import * as M from "./model.js?v=202612081715";
-import { firebaseConfig } from "./firebase-config.js?v=202612081715";
-import { openPlayer } from "./player.js?v=202612081715";
-import { openImporter } from "./importer.js?v=202612081715";
-import { API_BASE } from "./api-config.js?v=202612081715";
+import * as M from "./model.js?v=202612081725";
+import { firebaseConfig } from "./firebase-config.js?v=202612081725";
+import { openPlayer } from "./player.js?v=202612081725";
+import { openImporter } from "./importer.js?v=202612081725";
+import { API_BASE } from "./api-config.js?v=202612081725";
+import * as Edit from "./editor.js?v=202612081725";
 
 const SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
 const $ = (id) => document.getElementById(id);
@@ -33,6 +34,7 @@ const state = {
   publicTrips: new Map(),    // trip doc id → journey id: trips readable through a shared journey
   jPanel: null,        // open panel on the journey page: "edit" | "add" | null
   newJourney: false,   // the New journey form is open
+  editOpen: false,     // the Edit panel is open on the trip page
   autoPlayed: new Set(), // shared journeys whose #/s/<id>/play link already opened the player
 };
 
@@ -70,7 +72,7 @@ function render() {
   show("signin");
 }
 window.addEventListener("hashchange", () => {
-  state.shareOpen = false; state.jPanel = null; state.newJourney = false;
+  state.shareOpen = false; state.jPanel = null; state.newJourney = false; state.editOpen = false;
   render(); window.scrollTo(0, 0);
 });
 
@@ -390,6 +392,7 @@ function renderDetail(id) {
   const v = $("view-detail");
   const pub = !!t.shareId;
   const canShare = !pub && !!t.owner;
+  const canEdit = canShare && !t.isRecording && !!t.raw;
   const shareId = canShare ? state.shared.get(t.docId) : null;
   v.innerHTML = `
     ${pub && t.journeyName ? `<a class="back" href="#/s/${esc(t.shareId)}">‹ ${esc(t.journeyName)}</a>`
@@ -405,10 +408,12 @@ function renderDetail(id) {
           ${t.imported ? ' · <span class="imported" title="Created from a Google Maps route with a simulated GPS track">📥 Imported from Google Maps</span>' : ""}</div>
       </div>
       <div class="actions">
+        ${canEdit ? '<button class="linkbtn" id="edit">✎ Edit</button>' : ""}
         ${canShare ? `<button class="linkbtn${shareId ? " on" : ""}" id="share">${shareId ? "🔗 Shared" : "🔗 Share"}</button>` : ""}
         <button class="primary" id="gpx" ${s.pointCount || t.points ? "" : "disabled"}>⤓ Complete GPX</button></div>
     </div>
     ${canShare ? `<div class="card sharebox" id="sharebox" ${state.shareOpen ? "" : "hidden"}>${shareBoxHTML("trip", shareId, t)}</div>` : ""}
+    ${canEdit ? `<div class="card formcard" id="editbox" ${state.editOpen ? "" : "hidden"}>${editBoxHTML(t)}</div>` : ""}
     <div class="grid">
       <div>
         <div class="card mapcard"><div id="map"></div></div>
@@ -431,6 +436,7 @@ function renderDetail(id) {
 
   $("gpx").onclick = () => downloadGPX(t);
   if (canShare) wireJourneySection(t);
+  if (canEdit) wireEditBox(t);
   if (canShare) {
     $("share").onclick = () => { state.shareOpen = !state.shareOpen; $("sharebox").hidden = !state.shareOpen; };
     wireShareBox({ what: "trip", t, get: () => state.shared.get(t.docId),
@@ -1006,6 +1012,86 @@ function wireJourneySection(t) {
     try { await createJourney($("jnewname").value, "", [t.docId]); redraw(); } catch (e) { b.disabled = false; fail(e); }
   };
   $("jnewname").onkeydown = (e) => { if (e.key === "Enter") $("jnewgo").click(); };
+}
+
+// ---------- Editing ----------
+
+function editBoxHTML(t) {
+  const r = t.raw, fl = t.kind === "airplane";
+  const f = (id, label, val, attrs = "") => `<label class="field">${label}<input id="${id}" value="${esc(val || "")}" ${attrs}></label>`;
+  return `<h2>Edit trip</h2>
+    <div class="imgrid">
+      <label class="field">Type<select class="sel" id="edkind">${M.KIND_ORDER.map((k) =>
+        `<option value="${k}" ${k === t.kind ? "selected" : ""}>${M.KINDS[k].emoji} ${M.KINDS[k].name}</option>`).join("")}</select></label>
+      ${f("edfrom", fl ? "From (airport code)" : "From", r.from, 'maxlength="80"')}
+      ${f("edto", fl ? "To (airport code)" : "To", r.to, 'maxlength="80"')}
+      <span></span>
+    </div>
+    <div class="imgrid" id="edflight" ${fl ? "" : "hidden"}>
+      ${f("edfn", "Flight number", r.flightNumber, 'maxlength="20"')}${f("edairline", "Airline", r.airline, 'maxlength="60"')}
+      ${f("edaircraft", "Aircraft", r.aircraft, 'maxlength="60"')}${f("edseat", "Seat", r.seat, 'maxlength="10"')}
+    </div>
+    <div id="edveh" ${fl ? "hidden" : ""}>${f("edvehicle", "Vehicle", r.vehicle, 'maxlength="80"')}</div>
+    <label class="field">Comment<textarea id="edcomment" maxlength="4000">${esc(r.notes || "")}</textarea></label>
+    <div class="formacts"><button class="primary" id="edsave">Save</button><button class="linkbtn" id="edcancel">Cancel</button></div>
+    <div class="edrev">
+      <div><b>⇄ Reverse trip</b><div class="small">Turns ${esc(M.route(t))} into the way back: the route is swapped and the track runs the other way.
+        The date and start time stay the same.</div></div>
+      <button class="linkbtn" id="edreverse" ${t.stats.pointCount ? "" : "disabled"}>Reverse</button>
+    </div>
+    <div class="error" id="ederr" hidden></div>`;
+}
+
+function wireEditBox(t) {
+  const box = $("editbox"), q = (id) => box.querySelector("#" + id);
+  const fail = (e) => { console.error(e); q("ederr").hidden = false; q("ederr").textContent = e.message || "Couldn't save. Check your connection and try again."; };
+  const busy = (on) => box.querySelectorAll("button, input, select, textarea").forEach((x) => { x.disabled = on; });
+  $("edit").onclick = () => { state.editOpen = !state.editOpen; box.hidden = !state.editOpen; };
+  q("edcancel").onclick = () => { state.editOpen = false; box.hidden = true; box.innerHTML = editBoxHTML(t); wireEditBox(t); };
+  q("edkind").onchange = () => { const fl = q("edkind").value === "airplane"; q("edflight").hidden = !fl; q("edveh").hidden = fl; };
+  const ctx = () => ({ db: state.fb.db, fs: state.fb.fs, uid: state.user.uid });
+
+  q("edsave").onclick = async () => {
+    const r = JSON.parse(JSON.stringify(t.raw)), kind = q("edkind").value, fl = kind === "airplane";
+    const val = (id) => q(id).value.trim();
+    const from = fl ? val("edfrom").toUpperCase() : val("edfrom"), to = fl ? val("edto").toUpperCase() : val("edto");
+    if (from !== (r.from || "")) r.autoFrom = false;
+    if (to !== (r.to || "")) r.autoTo = false;
+    Object.assign(r, { kind, from, to, notes: val("edcomment") });
+    if (fl) Object.assign(r, { flightNumber: val("edfn"), airline: val("edairline"), aircraft: val("edaircraft"), seat: val("edseat") });
+    else r.vehicle = val("edvehicle");
+    busy(true);
+    try {
+      if (kind !== t.kind && t.stats.pointCount) {            // moving time etc. depend on the type
+        r.stats = Edit.statsJSON(M.computeStats(await loadPoints(t), kind));
+      }
+      const saved = await Edit.save(ctx(), t.docId, r, null, t.chunks || 0);
+      replaceTrip(t, saved, null);
+    } catch (e) { busy(false); fail(e); }
+  };
+
+  q("edreverse").onclick = async () => {
+    if (!window.confirm(`Reverse “${M.route(t)}”? The route and the track will run the other way. Date and start time stay the same.`)) return;
+    busy(true);
+    try {
+      const { raw, points } = Edit.reverse(t.raw, await loadPoints(t));
+      const saved = await Edit.save(ctx(), t.docId, raw, points, t.chunks || 0);
+      replaceTrip(t, saved, points);
+    } catch (e) { busy(false); fail(e); }
+  };
+}
+
+/** Puts the saved version of a trip into the list and shows it. */
+function replaceTrip(old, raw, points) {
+  const t = M.parseTripJSON(raw);
+  Object.assign(t, { docId: old.docId, key: old.key, owner: old.owner,
+    chunks: points ? Math.ceil(points.length / 4000) : old.chunks });
+  const i = state.trips.indexOf(old);
+  if (i >= 0) state.trips[i] = t;
+  state.trips.sort((a, b) => M.tripDate(b) - M.tripDate(a));
+  if (points) state.points.set(t.key, M.parsePoints(points.map(M.pointLine).join("\n")));
+  state.editOpen = false;
+  render();
 }
 
 // ---------- Sharing ----------

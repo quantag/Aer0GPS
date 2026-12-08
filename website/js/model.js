@@ -59,6 +59,7 @@ function normalizeNote(n) {
 export function parseTripJSON(text) {
   const j = typeof text === "string" ? JSON.parse(text) : text;
   const s = j.stats || {};
+  const raw = JSON.parse(JSON.stringify(j));        // the app's JSON as it is, for editing on the web
   const startedAirborne = !!s.startedAirborne, endedAirborne = !!s.endedAirborne;
   const airborneStart = date(s.airborneStart), airborneEnd = date(s.airborneEnd);
   return normalizeTrip({
@@ -77,11 +78,12 @@ export function parseTripJSON(text) {
       ascent: num(s.ascent), descent: num(s.descent),
       startLat: num(s.startLat), startLon: num(s.startLon),
     },
-  });
+  }, raw);
 }
 
-function normalizeTrip(j) {
+function normalizeTrip(j, raw = null) {
   const t = {
+    raw,
     id: str(j.id).toUpperCase(), created: date(j.created) || new Date(0),
     kind: KINDS[j.kind] ? j.kind : "airplane",
     from: str(j.from), to: str(j.to), flightNumber: str(j.flightNumber), airline: str(j.airline),

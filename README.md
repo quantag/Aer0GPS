@@ -318,6 +318,12 @@ descent); train and ship go in straight lines between the places. Link reading a
 run in the small Python service in [`server/`](server) behind `/api` (see its README); the
 Import button appears only when `/api/health` reports the service with routing.
 
+**Edit** on a trip page (signed in, not while recording) changes the type, route, flight
+details or vehicle and comment in the trip's own JSON (unknown fields are kept) with a new
+`updatedAt`; **Reverse** mirrors the track (same start time), swaps from/to and the notes'
+times and recomputes the statistics (`js/editor.js`). The app takes the newer cloud copy at
+its next sync and, since the start/end changed, downloads the reversed track too.
+
 **Before uploading** a changed website, run `scripts/web-version.sh`: it stamps a new
 version on the script URLs (`trips.html` and the imports between `js/*.js`), so browsers
 load the new files instead of old cached copies.
