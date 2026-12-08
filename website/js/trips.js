@@ -2,12 +2,12 @@
 // Firestore (users/{uid}/trips, points in users/{uid}/trips/{id}/chunks), show one trip with map,
 // statistics, notes and chart, and download it as Complete GPX. Complete GPX files can also be opened
 // locally without signing in.
-import * as M from "./model.js?v=202612081725";
-import { firebaseConfig } from "./firebase-config.js?v=202612081725";
-import { openPlayer } from "./player.js?v=202612081725";
-import { openImporter } from "./importer.js?v=202612081725";
-import { API_BASE } from "./api-config.js?v=202612081725";
-import * as Edit from "./editor.js?v=202612081725";
+import * as M from "./model.js?v=202612081735";
+import { firebaseConfig } from "./firebase-config.js?v=202612081735";
+import { openPlayer } from "./player.js?v=202612081735";
+import { openImporter } from "./importer.js?v=202612081735";
+import { API_BASE } from "./api-config.js?v=202612081735";
+import * as Edit from "./editor.js?v=202612081735";
 
 const SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
 const $ = (id) => document.getElementById(id);
@@ -392,7 +392,7 @@ function renderDetail(id) {
   const v = $("view-detail");
   const pub = !!t.shareId;
   const canShare = !pub && !!t.owner;
-  const canEdit = canShare && !t.isRecording && !!t.raw;
+  const canEdit = canShare && !t.isRecording && !!t.raw && t.imported;   // only trips imported on the web
   const shareId = canShare ? state.shared.get(t.docId) : null;
   v.innerHTML = `
     ${pub && t.journeyName ? `<a class="back" href="#/s/${esc(t.shareId)}">‹ ${esc(t.journeyName)}</a>`
@@ -1039,6 +1039,10 @@ function editBoxHTML(t) {
         The date and start time stay the same.</div></div>
       <button class="linkbtn" id="edreverse" ${t.stats.pointCount ? "" : "disabled"}>Reverse</button>
     </div>
+    <div class="edrev">
+      <div><b>🗑 Delete trip</b><div class="small">Removes this imported trip here and, at the next sync, from the app.</div></div>
+      <button class="danger" id="eddelete">Delete</button>
+    </div>
     <div class="error" id="ederr" hidden></div>`;
 }
 
@@ -1070,6 +1074,12 @@ function wireEditBox(t) {
     } catch (e) { busy(false); fail(e); }
   };
 
+  q("eddelete").onclick = async () => {
+    if (!window.confirm(`Delete “${M.title(t)}”? It is removed here and from the app at its next sync. This can't be undone.`)) return;
+    busy(true);
+    try { await deleteTrip(t); } catch (e) { busy(false); fail(e); }
+  };
+
   q("edreverse").onclick = async () => {
     if (!window.confirm(`Reverse “${M.route(t)}”? The route and the track will run the other way. Date and start time stay the same.`)) return;
     busy(true);
@@ -1079,6 +1089,18 @@ function wireEditBox(t) {
       replaceTrip(t, saved, points);
     } catch (e) { busy(false); fail(e); }
   };
+}
+
+async function deleteTrip(t) {
+  const ctx = { db: state.fb.db, fs: state.fb.fs, uid: state.user.uid };
+  if (state.shared.has(t.docId)) await unshare(t.docId, state.shared.get(t.docId));
+  const j = state.journeys.get(state.tripJourney.get(t.docId));
+  if (j) await removeTrip(j, t.docId);
+  await Edit.remove(ctx, t.docId, t.chunks || 0);
+  state.trips = state.trips.filter((x) => x !== t);
+  state.points.delete(t.key);
+  state.editOpen = false;
+  location.hash = "#/";
 }
 
 /** Puts the saved version of a trip into the list and shows it. */

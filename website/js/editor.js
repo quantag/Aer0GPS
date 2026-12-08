@@ -1,7 +1,7 @@
 // Editing trips on the website. Trips are changed in the app's own JSON (unknown fields are
 // kept), get a new updatedAt, and are saved like the app saves them, so the app takes the
 // newer copy at its next sync (and the new track, if it changed).
-import * as M from "./model.js?v=202612081725";
+import * as M from "./model.js?v=202612081735";
 
 const CHUNK = 4000;
 
@@ -51,4 +51,16 @@ export async function save(ctx, docId, raw, points, oldChunks) {
   });
   await b.commit();
   return r;
+}
+
+/**
+ * Deletes a trip the way the app does: the trip document becomes a deletion marker
+ * {deleted, updatedAt} (so the app removes its copy at the next sync) and the track is deleted.
+ */
+export async function remove(ctx, docId, chunks) {
+  const { db, fs, uid } = ctx;
+  const b = fs.writeBatch(db);
+  for (let i = 0; i < chunks; i++) b.delete(fs.doc(db, "users", uid, "trips", docId, "chunks", String(i).padStart(5, "0")));
+  b.set(fs.doc(db, "users", uid, "trips", docId), { deleted: true, updatedAt: Math.floor(Date.now() / 1000) });
+  await b.commit();
 }
