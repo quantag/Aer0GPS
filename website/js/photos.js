@@ -2,13 +2,14 @@
 // Firestore keeps one small record per photo under its trip:
 //   users/{uid}/trips/{tripId}/photos/{photoId}
 //   {url, thumb, width, height, takenAt, lat, lon, alt, placed: "gps"|"track"|null, caption, created, bytes}
+//   Short videos have the same record (url = poster frame) plus {kind: "video", video: <mp4 url>, duration}.
 // Photos taken between the trips of a journey (a day in the city you flew to) belong to the journey:
 //   users/{uid}/journeys/{journeyId}/photos/{photoId}   same record, plus optional `after`:
 //   the trip id they follow ("" = before the first trip), set when the user moves a photo.
 // Without `after` a journey photo's place is worked out from its time.
 // Shared trips and journeys show their photos (see firestore.rules).
-import * as M from "./model.js?v=202612081836";
-import { API_BASE } from "./api-config.js?v=202612081836";
+import * as M from "./model.js?v=202612081843";
+import { API_BASE } from "./api-config.js?v=202612081843";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -91,6 +92,7 @@ export function place(trip, points, info, when = timeOf(info, tripZone(trip))) {
   // A local time is read in the time zone of where the photo was taken (its GPS), else where the trip started.
   const rec = { url: info.url, thumb: info.thumb, width: info.width || null, height: info.height || null, bytes: info.bytes || 0,
     takenAt: when ? M.isoSec(when) : null, caption: "", created: M.isoSec(new Date()), lat: null, lon: null, alt: null, placed: null };
+  if (info.kind === "video") Object.assign(rec, { kind: "video", video: info.video, duration: info.duration || null });
   if (info.lat != null && info.lon != null) Object.assign(rec, { lat: info.lat, lon: info.lon, alt: info.alt ?? null, placed: "gps" });
   else {
     const p = positionAt(points, when);
@@ -200,19 +202,22 @@ export const setCaption = (ctx, where, photo, caption) => update(ctx, where, pho
 export function stripHTML(photos, { canAdd, empty }) {
   if (!photos.length && !canAdd) return "";
   return `<div class="ph-head"><h2>Photos${photos.length ? ` <span class="ph-n">${photos.length}</span>` : ""}</h2>
-      ${canAdd ? '<label class="linkbtn ph-add">＋ Add photos<input type="file" accept="image/*,.heic,.heif" multiple hidden></label>' : ""}</div>
+      ${canAdd ? '<label class="linkbtn ph-add">＋ Add photos &amp; videos<input type="file" accept="image/*,video/*,.heic,.heif,.mov,.mp4" multiple hidden></label>' : ""}</div>
     <div class="ph-prog small" hidden></div>
     ${photos.length ? `<div class="ph-grid">${photos.map((p, i) => `<button class="ph-th" data-i="${i}" title="${esc(p.caption || when(p))}">
-        <img src="${esc(p.thumb)}" alt="${esc(p.caption || "Photo")}" loading="lazy">${p.lat == null ? "" : '<span class="ph-pin">📍</span>'}</button>`).join("")}</div>`
+        <img src="${esc(p.thumb)}" alt="${esc(p.caption || "Photo")}" loading="lazy">${isVideo(p) ? `<span class="ph-vid">▶ ${esc(clipLength(p))}</span>` : ""}${p.lat == null ? "" : '<span class="ph-pin">📍</span>'}</button>`).join("")}</div>`
       : `<div class="small">${empty || "Add the photos you took on this trip. Each one is placed on the map by its GPS position, or by its time on your track."}</div>`}`;
 }
+
+export const isVideo = (p) => p.kind === "video" && !!p.video;
+export const clipLength = (p) => { const s = Math.round(p.duration || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
 const when = (p) => (p.takenAt ? new Date(p.takenAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
 
 /** A small round photo marker for Leaflet. */
 export function marker(p, onClick) {
   return L.marker([p.lat, p.lon], {
-    icon: L.divIcon({ className: "", html: `<div class="ph-mk"><img src="${esc(p.thumb)}" alt=""></div>`, iconSize: [40, 40], iconAnchor: [20, 20] }),
+    icon: L.divIcon({ className: "", html: `<div class="ph-mk${isVideo(p) ? " ph-mkv" : ""}"><img src="${esc(p.thumb)}" alt=""></div>`, iconSize: [40, 40], iconAnchor: [20, 20] }),
     zIndexOffset: 900, title: p.caption || when(p),
   }).on("click", onClick);
 }
@@ -241,7 +246,9 @@ export function openViewer(photos, start, opts = {}) {
       p.placed === "track" ? "placed by time on the track" : p.placed === "gps" ? "photo's GPS position" : "no position"].filter(Boolean).join(" · ");
     el.innerHTML = `<button class="ph-x" aria-label="Close">✕</button>
       ${photos.length > 1 ? '<button class="ph-nav ph-prev" aria-label="Previous">‹</button><button class="ph-nav ph-next" aria-label="Next">›</button>' : ""}
-      <figure><img src="${esc(p.url)}" alt="${esc(p.caption || "Photo")}">
+      <figure>${isVideo(p)
+        ? `<video src="${esc(p.video)}" poster="${esc(p.url)}" controls autoplay playsinline preload="metadata"></video>`
+        : `<img src="${esc(p.url)}" alt="${esc(p.caption || "Photo")}">`}
         <figcaption>
           ${opts.canEdit ? `<input class="ph-cap" maxlength="300" placeholder="Add a caption…" value="${esc(p.caption || "")}">` : p.caption ? `<div class="ph-captxt">${esc(p.caption)}</div>` : ""}
           <div class="ph-meta">${esc(meta)} · ${i + 1}/${photos.length}
@@ -259,7 +266,7 @@ export function openViewer(photos, start, opts = {}) {
     if (cap) cap.onchange = () => opts.onCaption && opts.onCaption(p, cap.value.trim());
     const del = el.querySelector('[data-a="del"]');
     if (del) del.onclick = async () => {
-      if (!window.confirm("Delete this photo? This can't be undone.")) return;
+      if (!window.confirm(isVideo(p) ? "Delete this video? This can't be undone." : "Delete this photo? This can't be undone.")) return;
       await opts.onDelete(p);
       photos.splice(i, 1);
       if (!photos.length) return close();

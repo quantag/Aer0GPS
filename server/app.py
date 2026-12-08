@@ -325,7 +325,7 @@ def _ors_error(r: httpx.Response) -> str:
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "routing": bool(ORS_API_KEY), "photos": True, "heic": photos.HEIF}
+    return {"ok": True, "routing": bool(ORS_API_KEY), "photos": True, "heic": photos.HEIF, "video": photos.videos.AVAILABLE}
 
 
 app.include_router(photos.make_router(photo_user))

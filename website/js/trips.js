@@ -2,13 +2,13 @@
 // Firestore (users/{uid}/trips, points in users/{uid}/trips/{id}/chunks), show one trip with map,
 // statistics, notes and chart, and download it as Complete GPX. Complete GPX files can also be opened
 // locally without signing in.
-import * as M from "./model.js?v=202612081836";
-import { firebaseConfig } from "./firebase-config.js?v=202612081836";
-import { openPlayer } from "./player.js?v=202612081836";
-import { openImporter } from "./importer.js?v=202612081836";
-import { API_BASE } from "./api-config.js?v=202612081836";
-import * as Edit from "./editor.js?v=202612081836";
-import * as Photos from "./photos.js?v=202612081836";
+import * as M from "./model.js?v=202612081843";
+import { firebaseConfig } from "./firebase-config.js?v=202612081843";
+import { openPlayer } from "./player.js?v=202612081843";
+import { openImporter } from "./importer.js?v=202612081843";
+import { API_BASE } from "./api-config.js?v=202612081843";
+import * as Edit from "./editor.js?v=202612081843";
+import * as Photos from "./photos.js?v=202612081843";
 
 const SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
 const $ = (id) => document.getElementById(id);
@@ -1087,7 +1087,8 @@ function drawTripPhotos(t, list, canAdd) {
     const prog = card.querySelector(".ph-prog"), errors = [];
     let done = 0;
     prog.hidden = false;
-    const show = () => { prog.textContent = `Uploading ${done} of ${files.length}…`; };
+    const vids = files.filter((f) => /^video\//.test(f.type) || /\.(mov|mp4|m4v)$/i.test(f.name)).length;
+    const show = () => { prog.textContent = `Uploading ${done} of ${files.length}…${vids ? " Videos take a little longer (they are converted)." : ""}`; };
     show();
     card.querySelector(".ph-add").classList.add("disabled");
     let pts = [];
@@ -1220,7 +1221,8 @@ function showJourneyPhotos(j, trips, pub) {
       const prog = card.querySelector(".ph-prog"), errors = [];
       let done = 0, toTrips = 0, between = 0;
       prog.hidden = false;
-      const show = () => { prog.textContent = `Uploading ${done} of ${files.length}…`; };
+      const vids = files.filter((f) => /^video\//.test(f.type) || /\.(mov|mp4|m4v)$/i.test(f.name)).length;
+    const show = () => { prog.textContent = `Uploading ${done} of ${files.length}…${vids ? " Videos take a little longer (they are converted)." : ""}`; };
       show();
       card.querySelector(".ph-add").classList.add("disabled");
       const stopsKey = `${state.user.uid}/${j.id}`;

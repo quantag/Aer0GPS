@@ -52,7 +52,7 @@ Photos are only on this server. Copy them every night, e.g. with `backup-photos.
 (rsync of the photos plus a consistent copy of the index):
 
 ```sh
-sudo apt install sqlite3 rsync
+sudo apt install sqlite3 rsync ffmpeg      # ffmpeg: short videos (converted to 720p MP4)
 sudo cp backup-photos.sh /opt/aerogps-api/
 # root's crontab (sudo crontab -e):
 30 3 * * *  /opt/aerogps-api/backup-photos.sh user@backup-host:/backups/aerogps

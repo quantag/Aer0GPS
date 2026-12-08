@@ -6,12 +6,18 @@ all metadata and saved as two JPEGs: the photo (longest side PHOTO_SIZE px) and 
 the client can place the photo on the trip. Files are served by the web server from
 PHOTO_URL/<xx>/<id>.jpg and <id>_t.jpg; the id is random and can't be guessed.
 
+Short videos go through the same upload (see videos.py): converted to a small MP4 (<id>.mp4)
+with a poster frame saved like a photo (<id>.jpg, <id>_t.jpg).
+
 An SQLite index records which user owns which photo (for deleting and for the per-user quota).
 """
 from __future__ import annotations
 
+import asyncio
+import logging
 import io
 import os
+import tempfile
 import secrets
 import shutil
 import sqlite3
@@ -23,6 +29,8 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
+
+import videos
 
 try:                                   # iPhone photos (HEIC); optional
     from pillow_heif import register_heif_opener
@@ -36,10 +44,12 @@ PHOTO_DB = Path(os.environ.get("PHOTO_DB", str(PHOTO_DIR.parent / "photos.db")))
 PHOTO_URL = os.environ.get("PHOTO_URL", "/photos").rstrip("/")
 QUOTA = int(os.environ.get("PHOTO_QUOTA_MB", "2048")) * 1024 * 1024
 MAX_UPLOAD = int(os.environ.get("PHOTO_MAX_UPLOAD_MB", "30")) * 1024 * 1024
+MAX_VIDEO_UPLOAD = int(os.environ.get("VIDEO_MAX_UPLOAD_MB", "200")) * 1024 * 1024
 MIN_FREE = int(os.environ.get("PHOTO_MIN_FREE_MB", "1024")) * 1024 * 1024
 PHOTO_SIZE = int(os.environ.get("PHOTO_SIZE", "2048"))
 THUMB_SIZE = int(os.environ.get("PHOTO_THUMB_SIZE", "400"))
 Image.MAX_IMAGE_PIXELS = 80_000_000          # refuse decompression bombs
+log = logging.getLogger("aerogps.photos")
 FORMATS = {"JPEG", "PNG", "WEBP", "HEIF", "MPO", "TIFF"}
 
 
@@ -89,13 +99,28 @@ def index() -> Index:
     return _index
 
 
-def paths(pid: str) -> tuple[Path, Path]:
+def paths(pid: str) -> tuple[Path, Path, Path]:
     d = PHOTO_DIR / pid[:2]
-    return d / f"{pid}.jpg", d / f"{pid}_t.jpg"
+    return d / f"{pid}.jpg", d / f"{pid}_t.jpg", d / f"{pid}.mp4"
 
 
 def urls(pid: str) -> dict:
     return {"url": f"{PHOTO_URL}/{pid[:2]}/{pid}.jpg", "thumb": f"{PHOTO_URL}/{pid[:2]}/{pid}_t.jpg"}
+
+
+def video_url(pid: str) -> str:
+    return f"{PHOTO_URL}/{pid[:2]}/{pid}.mp4"
+
+
+def _looks_like_image(head: bytes) -> bool:
+    """JPEG, PNG, WebP, TIFF, or HEIC/AVIF (an ISO media file whose brand is an image brand)."""
+    if head[:3] == b"\xff\xd8\xff" or head[:8] == b"\x89PNG\r\n\x1a\n" or head[:2] in (b"II", b"MM"):
+        return True
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return True
+    if head[4:8] == b"ftyp":
+        return head[8:12] in (b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1", b"avif", b"avis")
+    return False
 
 
 # ---------------------------------------------------------------- EXIF
@@ -220,25 +245,69 @@ def make_router(user_dep) -> APIRouter:
 
     @r.post("")
     async def upload(file: UploadFile = File(...), uid: str = Depends(user_dep)):
-        data = await file.read(MAX_UPLOAD + 1)
-        if len(data) > MAX_UPLOAD:
-            raise HTTPException(413, f"The photo is larger than {MAX_UPLOAD // 1048576} MB.")
         n, used = index().usage(uid)
         if used >= QUOTA:
-            raise HTTPException(507, f"Your photo space ({QUOTA // 1048576} MB) is full. Delete some photos first.")
+            raise HTTPException(507, f"Your photo space ({QUOTA // 1048576} MB) is full. Delete some photos or videos first.")
         PHOTO_DIR.mkdir(parents=True, exist_ok=True)
         if shutil.disk_usage(PHOTO_DIR).free < MIN_FREE:
             raise HTTPException(507, "The server is out of space for photos. Try again later.")
+        head = await file.read(64)
+        await file.seek(0)
+        if _looks_like_image(head):
+            data = await file.read(MAX_UPLOAD + 1)
+            if len(data) > MAX_UPLOAD:
+                raise HTTPException(413, f"The photo is larger than {MAX_UPLOAD // 1048576} MB.")
+            try:
+                full, thumb, info = await asyncio.to_thread(process, data)
+            except ValueError as e:
+                raise HTTPException(415, "This file is not a photo AeroGPS can read (JPEG, PNG, WebP or HEIC).") from e
+            pid = secrets.token_urlsafe(16)               # 22 characters, unguessable
+            p_full, p_thumb, _ = paths(pid)
+            _write(p_full, full)
+            _write(p_thumb, thumb)
+            index().add(pid, uid, len(full) + len(thumb))
+            return {"id": pid, **urls(pid), **info, "bytes": len(full) + len(thumb)}
+        return await _upload_video(file, uid)
+
+    async def _upload_video(file: UploadFile, uid: str) -> dict:
+        if not videos.AVAILABLE:
+            raise HTTPException(415, "Videos can't be added yet (the server has no video converter).")
+        tmpdir = Path(tempfile.mkdtemp(prefix="aerogps-video-"))
         try:
-            full, thumb, info = process(data)
-        except ValueError as e:
-            raise HTTPException(415, "This file is not a photo AeroGPS can read (JPEG, PNG, WebP or HEIC).") from e
-        pid = secrets.token_urlsafe(16)               # 22 characters, unguessable
-        p_full, p_thumb = paths(pid)
-        _write(p_full, full)
-        _write(p_thumb, thumb)
-        index().add(pid, uid, len(full) + len(thumb))
-        return {"id": pid, **urls(pid), **info, "bytes": len(full) + len(thumb)}
+            src = tmpdir / "in"
+            size = 0
+            with open(src, "wb") as f:
+                while chunk := await file.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > MAX_VIDEO_UPLOAD:
+                        raise HTTPException(413, f"The video is larger than {MAX_VIDEO_UPLOAD // 1048576} MB. Trim it on your phone first.")
+                    f.write(chunk)
+            try:
+                p = await asyncio.to_thread(videos.probe, src)
+            except ValueError as e:
+                raise HTTPException(415, "This file is not a photo or video AeroGPS can read.") from e
+            info = videos.info_of(p)
+            mp4, poster = tmpdir / "out.mp4", tmpdir / "poster.jpg"
+            try:
+                meta = await asyncio.to_thread(videos.convert, src, mp4, poster, p)
+                full, thumb, pinfo = await asyncio.to_thread(process, poster.read_bytes())
+            except (ValueError, OSError, videos.subprocess.TimeoutExpired) as e:
+                log.warning("Video conversion failed: %s", e)
+                raise HTTPException(415, "This video couldn't be converted. Try another clip.") from e
+            pid = secrets.token_urlsafe(16)
+            p_full, p_thumb, p_mp4 = paths(pid)
+            _write(p_full, full)
+            _write(p_thumb, thumb)
+            p_mp4.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(mp4), str(p_mp4))
+            os.chmod(p_mp4, 0o644)
+            total = len(full) + len(thumb) + p_mp4.stat().st_size
+            index().add(pid, uid, total)
+            return {"id": pid, **urls(pid), "kind": "video", "video": video_url(pid), **info,
+                    "duration": meta["duration"], "width": meta["width"], "height": meta["height"],
+                    "trimmed": p["duration"] > videos.MAX_SECONDS + 0.5, "bytes": total}
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
 
     @r.post("/delete")
     def delete(body: Ids, uid: str = Depends(user_dep)):
