@@ -3,7 +3,7 @@
 //
 // Everything is drawn on one <canvas> by render(t), a pure function of the time t (seconds),
 // so the same animation can later be encoded to a video frame by frame.
-import * as M from "./model.js?v=202612081907";
+import * as M from "./model.js?v=202612081914";
 
 const TILE = 256;
 const TILE_URL = (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
@@ -266,6 +266,7 @@ export function buildStory(title, trips, opts = {}) {
   // track when it was taken during the trip, else by the nearest point to its position;
   // photos taken after the trip ended show at its end (with the stay that follows).
   const images = opts.images || new Map();
+  const clips = opts.clips || new Map();          // video url → <video> (short clips play like live photos)
   const shown = [];
   if (opts.photos) {
     for (const l of legs) {
@@ -274,8 +275,10 @@ export function buildStory(title, trips, opts = {}) {
       for (const ph of l.t.photos || []) {
         const img = images.get(ph.url);
         if (!img || !img.naturalWidth) continue;
-        if (ph.stop === "after") { l.stopPhotos.push({ ph, img, f: 1, when: Date.parse(ph.takenAt || ph.created) || 0 }); continue; }
-        if (ph.stop === "before") { l.photos.push({ ph, img, f: 0 }); continue; }
+        const clip = ph.kind === "video" ? clips.get(ph.video) : null;
+        const media = clip ? { clip, clipLen: Math.min(CLIP_SECONDS, clip.duration || ph.duration || CLIP_SECONDS) } : {};
+        if (ph.stop === "after") { l.stopPhotos.push({ ph, img, ...media, f: 1, when: Date.parse(ph.takenAt || ph.created) || 0 }); continue; }
+        if (ph.stop === "before") { l.photos.push({ ph, img, ...media, f: 0 }); continue; }
         const when = ph.takenAt ? Date.parse(ph.takenAt) / 1000 : NaN;
         let f = null;
         if (l.times.length && !isNaN(when) && when >= l.times[0] && when <= l.times.at(-1)) {
@@ -288,7 +291,7 @@ export function buildStory(title, trips, opts = {}) {
           l.line.forEach((p, k) => { const d = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2; if (d < bd) { bd = d; best = k; } });
           f = l.len ? l.cum[best] / l.len : 0;
         } else if (!isNaN(when)) f = l.times.length && when < l.times[0] ? 0 : 1;
-        if (f != null) l.photos.push({ ph, img, f: clamp(f, 0, 1) });
+        if (f != null) l.photos.push({ ph, img, ...media, f: clamp(f, 0, 1) });
       }
       l.photos.sort((a, b) => a.f - b.f);
       l.stopPhotos.sort((a, b) => a.when - b.when);
@@ -302,6 +305,8 @@ export function buildStory(title, trips, opts = {}) {
     }
   }
   const PHOTO_HOLD = 2.3;
+  // A clip plays between the pop-in and the fade-out of its polaroid.
+  const holdOf = (x) => (x.clip ? x.clipLen / 0.7 : PHOTO_HOLD);
 
   // Timeline: [{type, start, end, ...}]
   const seq = [];
@@ -315,7 +320,7 @@ export function buildStory(title, trips, opts = {}) {
     for (const x of l.photos || []) {                    // travel to each photo, stop, show it
       if (x.f > f0 + 0.02) add("travel", Math.max(0.6, total * (x.f - f0)), { leg: i, f0, f1: x.f });
       f0 = Math.max(f0, x.f);
-      add("photo", PHOTO_HOLD, { leg: i, f: f0, photo: x });
+      add("photo", holdOf(x), { leg: i, f: f0, photo: x });
     }
     if (f0 < 0.999) add("travel", Math.max(0.6, total * (1 - f0)), { leg: i, f0, f1: 1 });
     const next = legs[i + 1];
@@ -327,11 +332,11 @@ export function buildStory(title, trips, opts = {}) {
         add("stay", 1.5, { leg: i, place: (a && (a.city || a.name)) || l.t.to || M.fromAirport(next.t)?.city || next.t.from || "", gap });
       } else if (!stops.length) add("pause", 0.35, { leg: i });
     }
-    for (const x of stops) add("photo", PHOTO_HOLD, { leg: i, f: 1, photo: x });   // at the destination
+    for (const x of stops) add("photo", holdOf(x), { leg: i, f: 1, photo: x });   // at the destination
   });
   // Keep the story short (about 40 s plus the photos, good for TikTok/Reels): squeeze the
   // middle part, but never the photos.
-  const photoTime = seq.filter((x) => x.type === "photo").length * PHOTO_HOLD;
+  const photoTime = seq.filter((x) => x.type === "photo").reduce((a, x) => a + (x.end - x.start), 0);
   const budget = 40 - 2.4, moving = T - 2.4 - photoTime;
   if (moving > budget) {
     const k = budget / moving;
@@ -463,7 +468,27 @@ export function buildStory(title, trips, opts = {}) {
     halo(ctx, "AeroGPS · aerogps.site", L.left + 4 * s, H - L.bottom + 16 * s, 11 * s, "rgba(17,29,54,.85)", "700");
   }
 
-  return { duration, render, cameraAt, seq, empty: !legs.length, photoCount: seq.filter((x) => x.type === "photo").length };
+  /** The clip playing at time t: {el, time} (time in the clip), or null. */
+  function clipAt(t) {
+    const seg = seq.find((x) => t < x.end) || seq.at(-1);
+    if (!seg || seg.type !== "photo" || !seg.photo.clip) return null;
+    const u = clamp((t - seg.start) / (seg.end - seg.start), 0, 1);
+    return { el: seg.photo.clip, time: clipTime(seg.photo, u) };
+  }
+  /** Before drawing frame t of an export: the clip shows exactly the right frame. */
+  async function prepareFrame(t) {
+    const c = clipAt(t);
+    if (!c || Math.abs(c.el.currentTime - c.time) < 0.001) return;
+    await new Promise((res) => {
+      const done = () => { c.el.removeEventListener("seeked", done); res(); };
+      c.el.addEventListener("seeked", done);
+      c.el.currentTime = c.time;
+      setTimeout(done, 1500);
+    });
+  }
+  const clips_ = [...new Set(seq.filter((x) => x.type === "photo" && x.photo.clip).map((x) => x.photo.clip))];
+  return { duration, render, cameraAt, seq, empty: !legs.length, clipAt, prepareFrame, clips: clips_,
+    photoCount: seq.filter((x) => x.type === "photo").length };
 }
 
 // ---------- Drawing helpers ----------
@@ -491,8 +516,14 @@ function card(ctx, x, y, w, h, s, alpha, body) {
 }
 
 /** A photo popping up as a polaroid in the free area, with caption and time. u: 0…1 of its hold. */
+const CLIP_SECONDS = 3;
+/** Time in the clip at fraction u of its photo segment (plays from 15 % to 85 %). */
+const clipTime = (x, u) => clamp((u - 0.15) / 0.7, 0, 1) * Math.max(0, x.clipLen - 0.05);
+
 function drawPhoto(ctx, W, H, L, x, u) {
-  const s = L.s, img = x.img, ph = x.ph;
+  const s = L.s, ph = x.ph;
+  const live = x.clip && x.clip.readyState >= 2 && x.clip.videoWidth;
+  const img = live ? x.clip : x.img;
   const k = u < 0.18 ? easeOutBack(u / 0.18) : u > 0.86 ? 1 - ease((u - 0.86) / 0.14) : 1;
   if (k <= 0) return;
   const free = W - L.left - L.rightButtons, top = L.top + L.topCardH + 18 * s, bottom = H - L.bottom - L.legCardH - 18 * s;
@@ -500,7 +531,7 @@ function drawPhoto(ctx, W, H, L, x, u) {
   const cap = ph.caption || "";
   const when = ph.takenAt ? new Date(ph.takenAt).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
   const pad = 10 * s, capH = (cap ? 46 : 30) * s;
-  const ar = img.naturalWidth / img.naturalHeight;
+  const ar = live ? x.clip.videoWidth / x.clip.videoHeight : img.naturalWidth / img.naturalHeight;
   let iw = maxW - 2 * pad, ih = iw / ar;
   if (ih > maxH - pad - capH) { ih = maxH - pad - capH; iw = ih * ar; }
   const cw = iw + 2 * pad, ch = ih + pad + capH;
@@ -516,10 +547,11 @@ function drawPhoto(ctx, W, H, L, x, u) {
   ctx.drawImage(img, -iw / 2, -ch / 2 + pad, iw, ih);
   ctx.textAlign = "center";
   const ty = -ch / 2 + pad + ih;
+  const icon = x.clip ? "🎬" : "📷";
   if (cap) {
     text(ctx, cap, 0, ty + 22 * s, 15 * s, "700", "#111d36", cw - 24 * s);
-    text(ctx, `📷 ${when}`, 0, ty + 39 * s, 11 * s, "500", "#56627f", cw - 24 * s);
-  } else text(ctx, `📷 ${when}`, 0, ty + 20 * s, 12 * s, "600", "#56627f", cw - 24 * s);
+    text(ctx, `${icon} ${when}`, 0, ty + 39 * s, 11 * s, "500", "#56627f", cw - 24 * s);
+  } else text(ctx, `${icon} ${when}`, 0, ty + 20 * s, 12 * s, "600", "#56627f", cw - 24 * s);
   ctx.textAlign = "left";
   ctx.restore();
 }
@@ -619,6 +651,7 @@ export async function makeVideo(story, { width = 1080, height = 1920, fps = 30, 
     if (failure) throw failure;
     const t = Math.min(story.duration, i / fps);
     await tiles.ready(story.cameraAt(width, height, t), width, height);
+    if (story.prepareFrame) await story.prepareFrame(t);
     story.render(ctx, width, height, t, tiles);
     const frame = new VideoFrame(canvas, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) });
     encoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
@@ -672,8 +705,22 @@ export async function openPlayer(title, loadTrips, opts = {}) {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
   };
+  // Clips: play along while playing; when paused or seeking, show the right frame.
+  const syncClips = () => {
+    const c = story.clipAt ? story.clipAt(t) : null;
+    for (const v of story.clips || []) if (!c || v !== c.el) { if (!v.paused) v.pause(); }
+    if (!c) return;
+    if (playing) {
+      if (Math.abs(c.el.currentTime - c.time) > 0.3) c.el.currentTime = c.time;
+      if (c.el.paused) c.el.play().catch(() => {});
+    } else {
+      if (!c.el.paused) c.el.pause();
+      if (Math.abs(c.el.currentTime - c.time) > 0.04) c.el.currentTime = c.time;
+    }
+  };
   const draw = () => {
     if (!story) return;
+    syncClips();
     story.render(ctx, canvas.width, canvas.height, t, tiles);
     fill.style.width = `${(t / story.duration) * 100}%`;
   };
@@ -689,10 +736,11 @@ export async function openPlayer(title, loadTrips, opts = {}) {
     if (t >= story.duration) t = 0;
     playing = true; btn.textContent = "❚❚"; last = performance.now(); raf = requestAnimationFrame(frame);
   };
-  const pause = () => { playing = false; btn.textContent = "▶"; cancelAnimationFrame(raf); };
+  const pause = () => { playing = false; btn.textContent = "▶"; cancelAnimationFrame(raf); if (story) syncClips(); };
   const close = () => {
     if (abort) abort.abort();
     closed = true; pause(); el.remove(); document.body.style.overflow = "";
+    for (const v of (story && story.clips) || []) { v.pause(); URL.revokeObjectURL(v.src); v.removeAttribute("src"); v.load(); }
     window.removeEventListener("resize", onResize); document.removeEventListener("keydown", onKey);
   };
   const seek = (ev) => {
@@ -789,10 +837,33 @@ export async function openPlayer(title, loadTrips, opts = {}) {
       })));
       if (closed) return;
     }
+    // Short videos: a few seconds play in the polaroid (muted, like a live photo).
+    const clips = new Map();
+    const vids = [...new Set(trips.flatMap((t) => (t.photos || []).filter((p) => p.kind === "video" && p.video).map((p) => p.video)))];
+    if (vids.length) {
+      msg.textContent = "Loading videos…";
+      // Loaded whole (as a blob) so every frame can be reached exactly when making the video.
+      await Promise.all(vids.map(async (u) => {
+        let src;
+        try { src = URL.createObjectURL(await (await fetch(u)).blob()); } catch { return; }
+        await new Promise((res) => {
+          const v = document.createElement("video");
+          v.muted = true; v.playsInline = true; v.preload = "auto";
+          v.setAttribute("playsinline", ""); v.setAttribute("muted", "");
+          v.onloadeddata = () => { clips.set(u, v); res(); };
+          v.onerror = () => { URL.revokeObjectURL(src); res(); };
+          v.addEventListener("seeked", () => { if (!playing) draw(); });
+          v.src = src;
+          v.load();
+          setTimeout(res, 15000);
+        });
+      }));
+      if (closed) return;
+    }
     let withPhotos = images.size > 0;
     const pbtn = el.querySelector('[data-a="photos"]');
     const rebuild = () => {
-      story = buildStory(title, trips, { photos: withPhotos, images });
+      story = buildStory(title, trips, { photos: withPhotos, images, clips });
       pbtn.classList.toggle("on", withPhotos);
       pbtn.textContent = withPhotos ? `📷 Photos ${story.photoCount}` : "📷 Photos off";
     };
