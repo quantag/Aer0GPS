@@ -250,6 +250,11 @@ final class CloudSync: ObservableObject {
                 if name == "sharedJourneys", let shareID = doc.data()["shareId"] as? String, !shareID.isEmpty {
                     try await db.collection("shares").document(shareID).delete()
                 }
+                if name == "journeys" {              // photo records of photos taken between the trips
+                    for photo in try await doc.reference.collection("photos").getDocuments(source: .server).documents {
+                        try await photo.reference.delete()
+                    }
+                }
                 try await doc.reference.delete()
             }
         }
