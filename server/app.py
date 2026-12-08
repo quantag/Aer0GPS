@@ -13,7 +13,8 @@ Every request needs a Firebase ID token of a signed-in AeroGPS user
 (Authorization: Bearer <token>), so the routing key can't be used by others.
 
 Configuration (environment variables):
-  ORS_API_KEY        OpenRouteService key (https://openrouteservice.org/dev/#/signup)
+  ORS_API_KEY        OpenRouteService key from your HeiGIT account (https://account.heigit.org)
+  ORS_BASE           API base (default https://api.heigit.org/openrouteservice)
   FIREBASE_PROJECT   Firebase project id (default "aer0gps")
   ALLOWED_ORIGINS    comma-separated CORS origins (default "https://aerogps.site")
   RATE_LIMIT         requests per user per hour (default 120)
@@ -37,7 +38,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 ORS_API_KEY = os.environ.get("ORS_API_KEY", "")
-ORS_BASE = os.environ.get("ORS_BASE", "https://api.openrouteservice.org")
+ORS_BASE = os.environ.get("ORS_BASE", "https://api.heigit.org/openrouteservice")   # formerly api.openrouteservice.org
 FIREBASE_PROJECT = os.environ.get("FIREBASE_PROJECT", "aer0gps")
 ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "https://aerogps.site").split(",") if o.strip()]
 RATE_LIMIT = int(os.environ.get("RATE_LIMIT", "120"))

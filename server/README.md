@@ -20,7 +20,7 @@ sudo mkdir -p /opt/aerogps-api && sudo cp app.py requirements.txt /opt/aerogps-a
 cd /opt/aerogps-api
 sudo python3 -m venv venv && sudo venv/bin/pip install -r requirements.txt
 
-# 2. Configuration: free key at https://openrouteservice.org/dev/#/signup
+# 2. Configuration: free key at https://account.heigit.org (OpenRouteService is run by HeiGIT)
 sudo cp env.example .env && sudo nano .env && sudo chmod 600 .env && sudo chown www-data .env
 
 # 3. Service

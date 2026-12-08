@@ -222,6 +222,7 @@ export function openImporter(host, ctx) {
     if (map) { map.remove(); map = null; }
     map = L.map($("immap"), { preferCanvas: true, zoomControl: false, attributionControl: true });
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap contributors" }).addTo(map);
+    if (ROUTING[route.kind].profile) map.attributionControl.addAttribution('Route &copy; <a href="https://openrouteservice.org">openrouteservice.org</a> by HeiGIT');
     const line = L.polyline(route.timed.map((p) => [p.lat, p.lon]), { color: M.KINDS[route.kind].color, weight: 4 }).addTo(map);
     resolved.places.forEach((p, i) => L.circleMarker([p.lat, p.lon], { radius: 6, color: "#fff", weight: 2, fillColor: i ? (i === resolved.places.length - 1 ? "#e5372b" : "#111d36") : "#30b955", fillOpacity: 1 }).addTo(map));
     map.fitBounds(line.getBounds(), { padding: [20, 20] });
