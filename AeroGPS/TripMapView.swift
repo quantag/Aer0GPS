@@ -13,6 +13,8 @@ struct TripMapView: View {
     var showsCities = true
     /// Notes with a position are drawn as markers (⛽ 🍴 📝).
     var notes: [TripNote] = []
+    /// Photos with a position (purple markers).
+    var photos: [SIMD2<Double>] = []
 
     @State private var center: SIMD2<Double>?
     @State private var zoom: Double?
@@ -41,6 +43,7 @@ struct TripMapView: View {
                     for n in notes {
                         if let p = n.mercator { r.drawMarker(p, color: n.kind.color, label: n.kind.emoji) }
                     }
+                    for p in photos { r.drawMarker(p, color: .purple, label: nil) }
                     if let live { r.drawPosition(live, heading: nil) }
                     r.drawScaleBar()
                 }

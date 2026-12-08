@@ -87,6 +87,7 @@ final class CloudSync: ObservableObject {
             // 1. Trips deleted on this phone → "deleted" markers.
             for id in pendingDeletes {
                 let ref = tripsRef.document(id)
+                try await PhotoAPI.deleteAll(uid: uid, tripID: id)      // photo files on aerogps.site + records
                 try await deleteChunks(of: ref)
                 try await ref.setData(["deleted": true, "updatedAt": Date().timeIntervalSince1970.rounded(.down)])
                 pendingDeletes.remove(id)

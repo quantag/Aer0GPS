@@ -8,6 +8,7 @@ struct TripDetailView: View {
 
     @EnvironmentObject private var store: TripStore
     @EnvironmentObject private var cloud: CloudSync
+    @EnvironmentObject private var photos: PhotoStore
     @Environment(\.dismiss) private var dismiss
 
     @State private var points: [TripPoint] = []
@@ -39,11 +40,12 @@ struct TripDetailView: View {
         let pts = trip.isRecording ? store.activePoints : points
         let track = trip.isRecording ? pts.filter(\.hasGoodPosition).map(\.mercator) : savedTrack
         let live = trip.isRecording ? store.lastFix : nil
+        let photoMarks = photos.list(trip.id).compactMap(\.mercator)
 
         return List {
             Section {
                 TripMapView(track: track, from: trip.fromAirport, to: trip.toAirport, live: live, showsCities: false,
-                            notes: trip.tripNotes)
+                            notes: trip.tripNotes, photos: photoMarks)
                     .frame(height: 300)
                     .overlay(alignment: .topTrailing) {
                         Button { fullMap = true } label: {
@@ -64,6 +66,7 @@ struct TripDetailView: View {
             statsSection(trip)
             storageSection(trip)
             notesSection(trip)
+            PhotosSection(trip: trip)
             profileSection(trip, pts)
             detailsSection(trip)
 
@@ -132,7 +135,7 @@ struct TripDetailView: View {
         .fullScreenCover(isPresented: $fullMap) {
             ZStack(alignment: .topLeading) {
                 TripMapView(track: track, from: trip.fromAirport, to: trip.toAirport, live: live,
-                            notes: trip.tripNotes)
+                            notes: trip.tripNotes, photos: photoMarks)
                     .ignoresSafeArea()
                 Button { fullMap = false } label: {
                     Image(systemName: "xmark")
@@ -145,7 +148,7 @@ struct TripDetailView: View {
                 .padding(12)
             }
         }
-        .confirmationDialog("Delete this trip? Its track is removed permanently.",
+        .confirmationDialog("Delete this trip? Its track and photos are removed permanently.",
                             isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete trip", role: .destructive) {
                 store.delete(trip)

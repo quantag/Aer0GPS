@@ -23,6 +23,8 @@
 		A1B2C3D4E5F6000000000036 /* airports.tsv in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000026 /* airports.tsv */; };
 		A1B2C3D4E5F6000000000037 /* TripNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000027 /* TripNote.swift */; };
 		A1B2C3D4E5F6000000000038 /* NoteViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000028 /* NoteViews.swift */; };
+		A1B2C3D4E5F6000000000087 /* PhotoStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000085 /* PhotoStore.swift */; };
+		A1B2C3D4E5F6000000000088 /* PhotoViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000086 /* PhotoViews.swift */; };
 		A1B2C3D4E5F6000000000050 /* AuthManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000040 /* AuthManager.swift */; };
 		A1B2C3D4E5F6000000000051 /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000041 /* CloudSync.swift */; };
 		A1B2C3D4E5F6000000000052 /* ProfileScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000042 /* ProfileScreen.swift */; };
@@ -54,6 +56,8 @@
 		A1B2C3D4E5F6000000000026 /* airports.tsv */ = {isa = PBXFileReference; lastKnownFileType = text; path = airports.tsv; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000000000027 /* TripNote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripNote.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000000000028 /* NoteViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteViews.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000085 /* PhotoStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoStore.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000086 /* PhotoViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoViews.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000000000040 /* AuthManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthManager.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000000000041 /* CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000000000042 /* ProfileScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileScreen.swift; sourceTree = "<group>"; };
@@ -103,6 +107,8 @@
 				A1B2C3D4E5F6000000000026 /* airports.tsv */,
 				A1B2C3D4E5F6000000000027 /* TripNote.swift */,
 				A1B2C3D4E5F6000000000028 /* NoteViews.swift */,
+				A1B2C3D4E5F6000000000085 /* PhotoStore.swift */,
+				A1B2C3D4E5F6000000000086 /* PhotoViews.swift */,
 				A1B2C3D4E5F6000000000040 /* AuthManager.swift */,
 				A1B2C3D4E5F6000000000041 /* CloudSync.swift */,
 				A1B2C3D4E5F6000000000042 /* ProfileScreen.swift */,
@@ -217,6 +223,8 @@
 				A1B2C3D4E5F6000000000051 /* CloudSync.swift in Sources */,
 				A1B2C3D4E5F6000000000050 /* AuthManager.swift in Sources */,
 				A1B2C3D4E5F6000000000038 /* NoteViews.swift in Sources */,
+				A1B2C3D4E5F6000000000087 /* PhotoStore.swift in Sources */,
+				A1B2C3D4E5F6000000000088 /* PhotoViews.swift in Sources */,
 				A1B2C3D4E5F6000000000037 /* TripNote.swift in Sources */,
 				A1B2C3D4E5F6000000000035 /* TripMapView.swift in Sources */,
 				A1B2C3D4E5F6000000000034 /* TripDetailView.swift in Sources */,
@@ -368,6 +376,8 @@
 				CODE_SIGN_ENTITLEMENTS = AeroGPS/AeroGPS.entitlements;
 				INFOPLIST_FILE = AeroGPS/Info.plist;
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Shows raw GPS fixes and compass heading.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Take photos during a trip; they are placed on the trip's map.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save photos you take in AeroGPS to your photo library.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -403,6 +413,8 @@
 				CODE_SIGN_ENTITLEMENTS = AeroGPS/AeroGPS.entitlements;
 				INFOPLIST_FILE = AeroGPS/Info.plist;
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Shows raw GPS fixes and compass heading.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Take photos during a trip; they are placed on the trip's map.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save photos you take in AeroGPS to your photo library.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
