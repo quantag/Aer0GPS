@@ -2,13 +2,14 @@
 // Firestore (users/{uid}/trips, points in users/{uid}/trips/{id}/chunks), show one trip with map,
 // statistics, notes and chart, and download it as Complete GPX. Complete GPX files can also be opened
 // locally without signing in.
-import * as M from "./model.js?v=202612082012";
-import { firebaseConfig } from "./firebase-config.js?v=202612082012";
-import { openPlayer } from "./player.js?v=202612082012";
-import { openImporter } from "./importer.js?v=202612082012";
-import { API_BASE } from "./api-config.js?v=202612082012";
-import * as Edit from "./editor.js?v=202612082012";
-import * as Photos from "./photos.js?v=202612082012";
+import * as M from "./model.js?v=202612091303";
+import { firebaseConfig } from "./firebase-config.js?v=202612091303";
+import { openPlayer } from "./player.js?v=202612091303";
+import { openImporter } from "./importer.js?v=202612091303";
+import { API_BASE } from "./api-config.js?v=202612091303";
+import * as Edit from "./editor.js?v=202612091303";
+import * as Photos from "./photos.js?v=202612091303";
+import * as Stats from "./stats.js?v=202612091303";
 
 const SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
 const $ = (id) => document.getElementById(id);
@@ -44,7 +45,7 @@ const state = {
 
 // ---------- Views ----------
 
-const VIEWS = ["loading", "signin", "list", "journeys", "journey", "detail", "message"];
+const VIEWS = ["loading", "signin", "list", "journeys", "journey", "stats", "detail", "message"];
 function show(name) {
   for (const v of VIEWS) $("view-" + v).hidden = v !== name;
 }
@@ -69,6 +70,7 @@ function render() {
     const j = location.hash.match(/^#\/journey\/([A-Za-z0-9]+)/);
     if (j) return renderJourney(j[1]);
     if (location.hash.startsWith("#/journeys")) return renderJourneys();
+    if (location.hash.startsWith("#/stats")) return renderStats();
     return renderList();
   }
   if (state.files.length) return renderList();
@@ -288,6 +290,25 @@ function alertBox(text) {
 
 function allTrips() {
   return [...state.files, ...state.trips];
+}
+
+// ---------- Statistics ----------
+
+function renderStats() {
+  clearMap();
+  const all = allTrips().filter((t) => !t.isRecording);
+  const v = $("view-stats");
+  v.innerHTML = `<div class="listhead">${tabsHTML("stats")}</div>
+    <div class="listbar"><div class="chips"><select class="period" id="speriod" aria-label="Year or month"></select></div></div>
+    <div id="stbody"></div>`;
+  show("stats");
+  document.title = "Statistics – AeroGPS";
+  wirePeriod($("speriod"), all.map((t) => M.tripDate(t)), renderStats);
+  const sel = $("speriod");
+  Stats.render($("stbody"), all.filter((t) => inPeriod(M.tripDate(t))), {
+    period: state.period, periodTitle: sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text.replace("📅 ", "") : "",
+    kinds: M.KIND_ORDER, kindsInfo: M.KINDS, tripLink: (t) => `#/trip/${encodeURIComponent(t.key)}`,
+  });
 }
 
 // ---------- Year / month filter ----------
@@ -584,7 +605,8 @@ function detailsHTML(t) {
 
 function tabsHTML(active) {
   return `<nav class="tabs"><a href="#/" class="${active === "trips" ? "on" : ""}">Trips</a>` +
-    `<a href="#/journeys" class="${active === "journeys" ? "on" : ""}">Journeys</a></nav>`;
+    `<a href="#/journeys" class="${active === "journeys" ? "on" : ""}">Journeys</a>` +
+    `<a href="#/stats" class="${active === "stats" ? "on" : ""}">Statistics</a></nav>`;
 }
 
 function indexJourneys() {
