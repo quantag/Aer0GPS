@@ -132,8 +132,11 @@ struct ProfileScreen: View {
             if let email = a.email, !profiles.profile.username.isEmpty {
                 LabeledContent("E-mail") { Text(email).lineLimit(1) }
             }
-            LabeledContent("Signed in with") {
-                Label(a.providerName, systemImage: a.providerName == "Apple" ? "apple.logo" : "g.circle")
+            HStack {
+                Text("Signed in with")
+                Spacer()
+                Image(systemName: a.providerName == "Apple" ? "apple.logo" : "g.circle").foregroundColor(.secondary)
+                Text(a.providerName).foregroundColor(.secondary)
             }
             if let created = a.created {
                 LabeledContent("Member since") {
