@@ -436,7 +436,10 @@
   const colors = ["#6fa8ff", "#5dcaa5", "#fac775", "#ed93b1", "#afa9ec", "#f0997b"];
   const initials = (s) => s.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
   const hash = (s) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
-  const av = (x) => `<span class="av" style="background:${colors[hash(x.name) % colors.length]}">${esc(initials(x.name))}</span>`;
+  const av = (x) => x.avatar ? `<img class="av" src="${esc(x.avatar)}" alt="" style="object-fit:cover">`
+    : `<span class="av" style="background:${colors[hash(x.name) % colors.length]}">${esc(initials(x.name))}</span>`;
+  // Name links to the traveller's profile while it's public.
+  const who = (x) => x.user ? `<a href="trips.html#/u/${encodeURIComponent(x.user)}" style="color:inherit;text-decoration:none">${esc(x.name)}</a>` : esc(x.name);
   // Computers: two rows of squares (5 or 4 across). Phones: a feed, 3 posts and "More photos".
   const perRow = matchMedia("(max-width: 1100px)").matches ? 4 : 5;
   const shown = items.slice(0, perRow * 2);
@@ -447,7 +450,7 @@
       <span class="ov"><b>${esc(x.name)}</b><span>${esc(x.place)}</span></span></button>`).join("");
   const feed = document.getElementById("feed");
   let fed = 0;
-  const post = (x, i) => `<article class="post"><div class="post-h">${av(x)}<div><b>${esc(x.name)}</b><span>${esc(x.place)}</span></div></div>
+  const post = (x, i) => `<article class="post"><div class="post-h">${av(x)}<div><b>${who(x)}</b><span>${esc(x.place)}</span></div></div>
       <button class="post-img" data-i="${i}" aria-label="Open photo"><img src="${esc(x.url)}" alt="${esc(x.caption || x.place || "Travel photo")}" loading="lazy">
       ${x.kind === "video" ? '<span class="play">▶ video</span>' : ""}</button>${x.caption ? `<div class="post-c">${esc(x.caption)}</div>` : ""}</article>`;
   const feedMore = () => {

@@ -2,14 +2,15 @@
 // Firestore (users/{uid}/trips, points in users/{uid}/trips/{id}/chunks), show one trip with map,
 // statistics, notes and chart, and download it as Complete GPX. Complete GPX files can also be opened
 // locally without signing in.
-import * as M from "./model.js?v=202612100949";
-import { firebaseConfig } from "./firebase-config.js?v=202612100949";
-import { openPlayer } from "./player.js?v=202612100949";
-import { openImporter } from "./importer.js?v=202612100949";
-import { API_BASE } from "./api-config.js?v=202612100949";
-import * as Edit from "./editor.js?v=202612100949";
-import * as Photos from "./photos.js?v=202612100949";
-import * as Stats from "./stats.js?v=202612100949";
+import * as M from "./model.js?v=202612100955";
+import { firebaseConfig } from "./firebase-config.js?v=202612100955";
+import { openPlayer } from "./player.js?v=202612100955";
+import { openImporter } from "./importer.js?v=202612100955";
+import { API_BASE } from "./api-config.js?v=202612100955";
+import * as Edit from "./editor.js?v=202612100955";
+import * as Photos from "./photos.js?v=202612100955";
+import * as Profile from "./profile.js?v=202612100955";
+import * as Stats from "./stats.js?v=202612100955";
 
 const SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
 const $ = (id) => document.getElementById(id);
@@ -46,7 +47,7 @@ const state = {
 
 // ---------- Views ----------
 
-const VIEWS = ["loading", "signin", "list", "journeys", "journey", "stats", "wall", "media", "detail", "message"];
+const VIEWS = ["loading", "signin", "list", "journeys", "journey", "stats", "wall", "media", "profile", "detail", "message"];
 function show(name) {
   for (const v of VIEWS) $("view-" + v).hidden = v !== name;
 }
@@ -60,6 +61,8 @@ function message(html) {
 }
 
 function render() {
+  const up = location.hash.match(/^#\/u\/([a-z0-9_.]{3,30})/);
+  if (up) return renderPublicProfile(up[1]);
   const sh = location.hash.match(/^#\/s\/([A-Za-z0-9]+)(?:\/([^/?]+))?/);
   if (sh) return renderShared(sh[1], sh[2] && decodeURIComponent(sh[2]));
   const m = location.hash.match(/^#\/trip\/([^/?]+)/);
@@ -73,6 +76,7 @@ function render() {
     if (location.hash.startsWith("#/journeys")) return renderJourneys();
     if (location.hash.startsWith("#/stats")) return renderStats();
     if (location.hash.startsWith("#/photos")) return renderMedia();
+    if (location.hash === "#/profile") return renderProfile();
     if (location.hash === "#/wall") return renderWallAdmin();
     return renderList();
   }
@@ -102,7 +106,7 @@ async function initFirebase() {
     ]);
     const fapp = app.initializeApp(firebaseConfig);
     state.fb = { auth: auth.getAuth(fapp), db: fs.getFirestore(fapp), mod: auth, fs };
-    if (/^#\/s\//.test(location.hash)) render();
+    if (/^#\/(s|u)\//.test(location.hash)) render();
     auth.getRedirectResult(state.fb.auth).catch(showAuthError);
     auth.onAuthStateChanged(state.fb.auth, (u) => {
       state.authKnown = true;
@@ -115,7 +119,8 @@ async function initFirebase() {
         state.shared = new Map(); state.journeys = new Map(); state.tripJourney = new Map();
         state.sharedJourneys = new Map(); state.publicTrips = new Map(); state.photos = new Map(); state.jphotos = new Map();
         state.wall = { items: new Map(), admin: false };
-        if (u) { loadTrips(); loadWall(); }
+        state.profile = null;
+        if (u) { loadTrips(); loadWall(); loadProfile(); }
       }
       render();
     });
@@ -174,9 +179,10 @@ function showUser() {
   const u = state.user;
   $("user").hidden = !u;
   if (!u) return;
-  $("who").textContent = u.displayName || u.email || "Signed in";
-  const img = $("avatar");
-  if (u.photoURL) { img.src = u.photoURL; img.hidden = false; } else img.hidden = true;
+  const p = state.profile;
+  $("who").textContent = (p && p.name) || u.displayName || u.email || "Signed in";
+  const img = $("avatar"), pic = (p && p.avatar && p.avatar.thumb) || u.photoURL;
+  if (pic) { img.src = pic; img.hidden = false; } else img.hidden = true;
 }
 
 async function loadTrips() {
@@ -210,6 +216,7 @@ async function loadTrips() {
     trips.sort((a, b) => M.tripDate(b) - M.tripDate(a));
     state.trips = trips;
     state.loaded = true;
+    setTimeout(syncProfile, 0);
     // Trips deleted in the app: stop sharing them.
     const ids = new Set(trips.map((t) => t.docId));
     for (const [tripId, shareId] of state.shared) if (!ids.has(tripId)) unshare(tripId, shareId).catch(() => {});
@@ -294,6 +301,162 @@ function alertBox(text) {
 
 function allTrips() {
   return [...state.files, ...state.trips];
+}
+
+// ---------- Profile ----------
+
+async function loadProfile() {
+  const uid = state.user.uid;
+  try {
+    const p = await Profile.load(state.fb, uid);
+    if (!state.user || state.user.uid !== uid) return;
+    state.profile = p;
+    showUser();
+    syncProfile();
+    if (location.hash === "#/profile") render();
+  } catch (e) { console.warn("Profile", e); }
+}
+
+/** Public numbers follow your trips. */
+function syncProfile() {
+  if (!state.profile || !state.loaded || !state.user) return;
+  Profile.syncStats(state.fb, state.user.uid, state.profile, allTrips().filter((t) => t.owner === state.user.uid))
+    .catch((e) => console.warn("Profile stats", e));
+}
+
+function renderProfile() {
+  clearMap();
+  const v = $("view-profile");
+  show("profile");
+  document.title = "Profile – AeroGPS";
+  if (!state.profile) { v.innerHTML = `<div class="listhead">${tabsHTML("profile")}</div><div class="card empty">Loading your profile…</div>`; return; }
+  const u = state.user, cur = state.profile;
+  // Editing copy; a first-time default name from the sign-in account.
+  const d = JSON.parse(JSON.stringify(cur));
+  if (!d.name && u.displayName) d.name = u.displayName;
+  const mine = allTrips().filter((t) => t.owner === u.uid);
+  const link = () => `${location.origin}${location.pathname}#/u/${d.username}`;
+  const SHOW = [["distance", "Distance (km)"], ["trips", "Number of trips"], ["countries", "Number of countries"],
+    ["time", "Time travelling"], ["kinds", "How you travel (by type)"]];
+  v.innerHTML = `<div class="listhead">${tabsHTML("profile")}</div>
+    <div class="pf-edit">
+      <section class="card pf-card">
+        <h2>Your profile</h2>
+        <div class="pf-pic">${Profile.avatarHTML(d, 96)}<div>
+          <label class="linkbtn">Change picture<input type="file" accept="image/*,.heic,.heif" id="pfpic" hidden></label>
+          ${d.avatar ? '<button class="linkbtn" id="pfnopic">Remove</button>' : ""}
+          <div class="small" id="pfpicmsg"></div></div></div>
+        <label class="field">Name<input id="pfname" maxlength="40" value="${esc(d.name)}" placeholder="Your name"></label>
+        <label class="field">Username<div class="pf-at"><span>@</span><input id="pfuser" maxlength="30" value="${esc(d.username)}" placeholder="yourname" autocapitalize="none" spellcheck="false"></div>
+          <span class="small" id="pfusermsg">Small letters, numbers, dots and underscores. Your profile's address.</span></label>
+        <label class="field">Bio<textarea id="pfbio" maxlength="150" rows="3" placeholder="A line about you and how you travel">${esc(d.bio)}</textarea></label>
+        <div class="pf-vis">
+          <label class="switch"><input type="checkbox" id="pfpub" ${d.public ? "checked" : ""}><span></span></label>
+          <div><b id="pfpubt">${d.public ? "🌍 Public profile" : "🔒 Private profile"}</b>
+            <div class="small" id="pfpubd">${d.public ? "Anyone can see your profile page with the things you choose below, and your public photos." : "Only you can see your profile. Nothing is shared."}</div></div>
+        </div>
+        <div class="pf-show" id="pfshow" ${d.public ? "" : "hidden"}>
+          <div class="small">Show on your profile:</div>
+          ${SHOW.map(([k, label]) => `<label class="pf-chk"><input type="checkbox" data-show="${k}" ${d.show[k] ? "checked" : ""}> ${label}</label>`).join("")}
+          <div class="small">Your trips, journeys, routes and private photos are never shown.</div>
+        </div>
+        <div class="pf-actions"><button class="primary" id="pfsave">Save</button><span class="small" id="pfmsg"></span></div>
+      </section>
+      <section class="pf-prev">
+        <div class="small pf-prevt">How others see you</div>
+        <div class="card pf-card" id="pfprev"></div>
+        <div id="pflink"></div>
+      </section>
+    </div>`;
+  const preview = () => {
+    $("pfprev").innerHTML = d.public
+      ? Profile.headerHTML(d, Profile.publicStats(mine, d.show)) + `<div class="small" style="margin-top:12px">+ your public photos</div>`
+      : `<div class="pf-private">${Profile.avatarHTML(d, 64)}<div><b>${esc(d.name || "Your name")}</b><div class="small">🔒 This profile is private.</div></div></div>`;
+    $("pflink").innerHTML = cur.public && cur.username
+      ? `<div class="small" style="margin-top:8px">Your profile page: <a href="#/u/${esc(cur.username)}">aerogps.site/…#/u/${esc(cur.username)}</a></div>` : "";
+  };
+  preview();
+  $("pfname").oninput = (e) => { d.name = e.target.value.trim(); preview(); };
+  $("pfbio").oninput = (e) => { d.bio = e.target.value.trim(); preview(); };
+  $("pfuser").oninput = (e) => {
+    e.target.value = e.target.value.toLowerCase().replace(/[^a-z0-9_.]/g, "");
+    d.username = e.target.value; preview();
+    const bad = d.username && Profile.checkUsername(d.username);
+    $("pfusermsg").textContent = bad || "Small letters, numbers, dots and underscores. Your profile's address.";
+    $("pfusermsg").classList.toggle("error", !!bad);
+  };
+  $("pfpub").onchange = (e) => {
+    d.public = e.target.checked;
+    $("pfshow").hidden = !d.public;
+    $("pfpubt").textContent = d.public ? "🌍 Public profile" : "🔒 Private profile";
+    $("pfpubd").textContent = d.public ? "Anyone can see your profile page with the things you choose below, and your public photos." : "Only you can see your profile. Nothing is shared.";
+    preview();
+  };
+  for (const c of v.querySelectorAll("[data-show]")) c.onchange = () => { d.show[c.dataset.show] = c.checked; preview(); };
+  $("pfpic").onchange = async (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    $("pfpicmsg").textContent = "Uploading…";
+    try {
+      const r = await Photos.uploadFile(photoCtx(), f);
+      d.avatar = { id: r.id, url: r.url, thumb: r.thumb };
+      $("pfpicmsg").textContent = "Save to keep the new picture.";
+      v.querySelector(".pf-pic .pf-av").outerHTML = Profile.avatarHTML(d, 96);
+      preview();
+    } catch (err) { $("pfpicmsg").textContent = err.message; }
+  };
+  if ($("pfnopic")) $("pfnopic").onclick = () => { d.avatar = null; v.querySelector(".pf-pic .pf-av").outerHTML = Profile.avatarHTML(d, 96); preview(); };
+  $("pfsave").onclick = async () => {
+    const msg = $("pfmsg");
+    if (!d.name) { msg.textContent = "Enter your name."; $("pfname").focus(); return; }
+    if (d.public) {
+      const bad = Profile.checkUsername(d.username || "");
+      if (bad) { msg.textContent = d.username ? bad : "Choose a username for your public profile."; $("pfuser").focus(); return; }
+    }
+    $("pfsave").disabled = true; msg.textContent = "Saving…";
+    try {
+      await Profile.save(state.fb, u.uid, () => u.getIdToken(), cur, d, Profile.publicStats(mine, d.show));
+      // The old picture's file is no longer needed.
+      if (cur.avatar && (!d.avatar || d.avatar.id !== cur.avatar.id)) Photos.removeFiles(photoCtx(), [cur.avatar.id]).catch(() => {});
+      state.profile = JSON.parse(JSON.stringify(d));
+      showUser();
+      renderProfile();
+      $("pfmsg").textContent = "Saved";
+    } catch (e) {
+      msg.textContent = e.message || "Couldn't save.";
+      $("pfsave").disabled = false;
+    }
+  };
+}
+
+/** Someone's public profile: aerogps.site/trips.html#/u/<username>. Open to everyone. */
+async function renderPublicProfile(username) {
+  clearMap();
+  if (!state.fb) return loading();
+  const v = $("view-profile");
+  show("profile");
+  v.innerHTML = `<div class="card empty">Loading…</div>`;
+  const { fs, db } = state.fb;
+  try {
+    const un = await fs.getDoc(fs.doc(db, "usernames", username));
+    const prof = un.exists() ? await fs.getDoc(fs.doc(db, "profiles", un.data().uid)) : null;
+    if (!prof || !prof.exists()) {
+      v.innerHTML = `<div class="card empty"><h2>@${esc(username)}</h2>This profile is private or doesn't exist.</div>`;
+      document.title = "Profile – AeroGPS";
+      return;
+    }
+    const p = prof.data();
+    document.title = `${p.name || "@" + p.username} – AeroGPS`;
+    const items = await fetch(`${API_BASE}/wall/user/${encodeURIComponent(username)}`).then((r) => r.json()).then((j) => j.items || []).catch(() => []);
+    if (!location.hash.startsWith(`#/u/${username}`)) return;
+    v.innerHTML = `${state.user ? `<div class="listhead">${tabsHTML("")}</div>` : ""}
+      <section class="card pf-card pf-public">${Profile.headerHTML(p, p.stats || {})}</section>
+      ${Profile.gridHTML(items)}`;
+    for (const b of v.querySelectorAll(".pf-tile")) b.onclick = () => Photos.openViewer(items.map((x) => ({ ...x })), +b.dataset.i, {});
+  } catch (e) {
+    v.innerHTML = `<div class="card empty">Couldn't load this profile: ${esc(e.message)}</div>`;
+  }
 }
 
 // ---------- Photos tab: all your photos and videos, where they belong, private or public ----------
@@ -705,6 +868,7 @@ function tabsHTML(active) {
     `<a href="#/journeys" class="${active === "journeys" ? "on" : ""}">Journeys</a>` +
     `<a href="#/photos" class="${active === "photos" ? "on" : ""}">Photos</a>` +
     `<a href="#/stats" class="${active === "stats" ? "on" : ""}">Statistics</a>` +
+    `<a href="#/profile" class="${active === "profile" ? "on" : ""}">Profile</a>` +
     (state.wall.admin ? `<a href="#/wall" class="${active === "wall" ? "on" : ""}">Wall</a>` : "") + `</nav>`;
 }
 

@@ -355,6 +355,40 @@
   .wa-meta { padding: 8px 10px; display: grid; font-size: 13px; color: var(--muted); } .wa-meta b { color: var(--text); }
   .wa-act { display: flex; gap: 8px; padding: 0 10px 10px; } .wa-act button { flex: 1; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--chip); cursor: pointer; }
   .wa-act .primary { background: var(--accent); color: var(--onaccent); border-color: var(--accent); }
+  /* Profile */
+  .pf-edit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 860px) { .pf-edit { grid-template-columns: 1fr; } }
+  .pf-card { padding: 18px 20px; } .pf-card h2 { margin: 0 0 12px; font-size: 18px; }
+  .pf-pic { display: flex; align-items: center; gap: 16px; margin-bottom: 8px; } .pf-pic .linkbtn { margin-right: 8px; }
+  .pf-av { border-radius: 50%; object-fit: cover; flex: none; display: inline-block; }
+  .pf-ini { display: inline-grid; place-items: center; font-weight: 800; color: #08111f; }
+  .pf-at { display: flex; align-items: center; } .pf-at span { padding: 0 6px 0 2px; color: var(--muted); } .pf-at input { flex: 1; }
+  .pf-edit textarea { width: 100%; font: inherit; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); resize: vertical; }
+  .pf-vis { display: flex; gap: 12px; align-items: flex-start; margin: 14px 0 8px; padding: 12px; border-radius: 12px; background: var(--chip); }
+  .switch { position: relative; width: 46px; height: 28px; flex: none; } .switch input { opacity: 0; width: 0; height: 0; }
+  .switch span { position: absolute; inset: 0; border-radius: 14px; background: var(--line); cursor: pointer; transition: background .2s; }
+  .switch span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .2s; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+  .switch input:checked + span { background: var(--accent); } .switch input:checked + span::after { transform: translateX(18px); }
+  .pf-show { display: grid; gap: 6px; margin: 6px 0 4px; } .pf-chk { display: flex; gap: 8px; align-items: center; font-size: 15px; cursor: pointer; }
+  .pf-actions { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+  .pf-prevt { margin: 0 0 6px 4px; }
+  .pf-head { display: flex; gap: 22px; align-items: flex-start; }
+  @media (max-width: 520px) { .pf-head { flex-direction: column; align-items: center; text-align: center; } .pf-nums, .pf-klabels { justify-content: center; } }
+  .pf-info { flex: 1; min-width: 0; display: grid; gap: 6px; }
+  .pf-name { font-size: 22px; font-weight: 800; line-height: 1.2; } .pf-user { color: var(--muted); }
+  .pf-nums { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 15px; } .pf-nums b { font-size: 17px; }
+  .pf-bio { white-space: pre-wrap; }
+  .pf-kinds { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; margin-top: 4px; } .pf-kinds span { min-width: 3px; }
+  .pf-klabels { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; color: var(--muted); }
+  .pf-klabels i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; }
+  .pf-since { font-size: 13px; color: var(--muted); }
+  .pf-private { display: flex; gap: 12px; align-items: center; }
+  .pf-public { margin-bottom: 14px; }
+  .pf-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .pf-tile { position: relative; aspect-ratio: 1; padding: 0; border: 0; overflow: hidden; background: var(--chip); cursor: pointer; }
+  .pf-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .pf-play { position: absolute; right: 6px; top: 6px; background: rgba(0,0,0,.6); color: #fff; border-radius: 999px; font-size: 11px; padding: 1px 7px; }
+  .pf-empty { text-align: center; color: var(--muted); padding: 30px 0; }
   .mgroup { padding: 14px 16px; margin-bottom: 14px; }
   .mhead { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; font-weight: 600; }
   .mhead a { color: var(--text); text-decoration: none; } .mhead a:hover { color: var(--accent); } .mhead span { color: var(--muted); font-weight: 400; font-size: 14px; }
@@ -473,6 +507,7 @@
   <div id="view-stats" hidden></div>
   <div id="view-wall" hidden></div>
   <div id="view-media" hidden></div>
+  <div id="view-profile" hidden></div>
   <div id="view-journey" hidden></div>
   <div id="view-detail" hidden></div>
 
@@ -482,6 +517,6 @@
 <footer><a href="/">AeroGPS</a> · <a href="support.html">Support</a> · <a href="privacy.html">Privacy</a></footer>
 
 <script src="vendor/leaflet/leaflet.js"></script>
-<script type="module" src="js/trips.js?v=202612100949"></script>
+<script type="module" src="js/trips.js?v=202612100955"></script>
 </body>
 </html>

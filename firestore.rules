@@ -41,6 +41,25 @@ service cloud.firestore {
       allow read: if exists(/databases/$(database)/documents/users/$(uid)/sharedJourneys/$(journeyId));
     }
 
+    // Community profiles. A profiles/{uid} document exists only while its owner's profile is public, and holds
+    // only what they chose to show. usernames/{name} reserves a @username for one user.
+    match /profiles/{uid} {
+      allow get, list: if true;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['username', 'name', 'bio', 'avatar', 'stats', 'updatedAt'])
+        && request.resource.data.username is string
+        && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == uid;
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+    match /usernames/{name} {
+      allow get: if true;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid
+        && name.matches('^[a-z0-9_.]{3,30}$');
+      allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
+    }
+
     match /shares/{shareId} {
       allow get: if true;
       allow create: if request.auth != null

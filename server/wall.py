@@ -40,6 +40,9 @@ class Wall:
             id TEXT PRIMARY KEY, uid TEXT NOT NULL, place TEXT NOT NULL, name TEXT NOT NULL, caption TEXT NOT NULL,
             kind TEXT NOT NULL, status TEXT NOT NULL, created REAL NOT NULL, reviewed REAL)""")
         self.db.execute("CREATE INDEX IF NOT EXISTS wall_status ON wall(status, reviewed)")
+        # How a person appears with their public photos (from their profile): name, picture, and their
+        # @username only while their profile is public (links to it).
+        self.db.execute("CREATE TABLE IF NOT EXISTS people (uid TEXT PRIMARY KEY, name TEXT NOT NULL, avatar TEXT, username TEXT)")
         self.lock = threading.Lock()
 
     def rows(self, sql: str, args=()) -> list[dict]:
@@ -76,7 +79,11 @@ def _clean(s: str, n: int) -> str:
 
 
 def _item(r: dict) -> dict:
-    out = {"id": r["id"], **photos.urls(r["id"]), "place": r["place"], "name": r["name"], "caption": r["caption"]}
+    out = {"id": r["id"], **photos.urls(r["id"]), "place": r["place"], "name": r.get("pname") or r["name"], "caption": r["caption"]}
+    if r.get("avatar"):
+        out["avatar"] = photos.urls(r["avatar"])["thumb"]
+    if r.get("username"):
+        out["user"] = r["username"]
     if r["kind"] == "video":
         out["kind"] = "video"
         out["video"] = photos.video_url(r["id"])
@@ -119,6 +126,15 @@ def town(lat: float, lon: float) -> str:
         return ""
 
 
+class Me(BaseModel):
+    name: str = Field(default="", max_length=40)
+    avatar: str | None = Field(default=None, max_length=64)
+    username: str | None = Field(default=None, max_length=30)
+
+
+_USER = __import__("re").compile(r"^[a-z0-9_.]{3,30}$")
+
+
 class One(BaseModel):
     id: str = Field(max_length=64)
 
@@ -144,9 +160,27 @@ def make_router(user_dep) -> APIRouter:
             items = _cache["items"]
         else:
             items = [_item(x) for x in wall().rows(
-                "SELECT * FROM wall WHERE status = 'approved' ORDER BY reviewed DESC LIMIT ?", (WALL_SIZE,))]
+                "SELECT w.*, p.name AS pname, p.avatar, p.username FROM wall w LEFT JOIN people p ON p.uid = w.uid "
+                "WHERE w.status = 'approved' ORDER BY w.reviewed DESC LIMIT ?", (WALL_SIZE,))]
             _cache.update(t=now, items=items)
         return JSONResponse({"items": items}, headers={"Cache-Control": f"public, max-age={CACHE_SECONDS}"})
+
+    @r.get("/user/{username}")
+    def of_user(username: str):
+        """A public profile's public photos (approved), newest first."""
+        rows = wall().rows("SELECT w.*, p.name AS pname, p.avatar, p.username FROM wall w JOIN people p ON p.uid = w.uid "
+                           "WHERE p.username = ? AND w.status = 'approved' ORDER BY w.created DESC LIMIT 200", (username.lower()[:30],))
+        return JSONResponse({"items": [_item(x) for x in rows]}, headers={"Cache-Control": "public, max-age=30"})
+
+    @r.post("/me")
+    def me(body: Me, uid: str = Depends(user_dep)):
+        """How I appear with my public photos: name, profile picture (one of my photos), @username if public."""
+        avatar = body.avatar if body.avatar and photos.index().owned(uid, [body.avatar]) else None
+        username = body.username.lower() if body.username and _USER.match(body.username.lower()) else None
+        name = _clean(body.name, 40) or "A traveller"
+        wall().run("INSERT OR REPLACE INTO people VALUES (?, ?, ?, ?)", (uid, name, avatar, username))
+        _cache.clear()
+        return {"ok": True}
 
     @r.post("/submit")
     def submit(body: Submit, uid: str = Depends(user_dep)):

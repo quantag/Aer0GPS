@@ -8,8 +8,8 @@
 //   the trip id they follow ("" = before the first trip), set when the user moves a photo.
 // Without `after` a journey photo's place is worked out from its time.
 // Shared trips and journeys show their photos (see firestore.rules).
-import * as M from "./model.js?v=202612100949";
-import { API_BASE } from "./api-config.js?v=202612100949";
+import * as M from "./model.js?v=202612100955";
+import { API_BASE } from "./api-config.js?v=202612100955";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -111,6 +111,18 @@ async function call(path, token, init) {
   try { j = await r.json(); } catch { /* not JSON */ }
   if (!r.ok) throw new Error((j && j.detail) || `The photo service answered with an error (${r.status}).`);
   return j;
+}
+
+/** Uploads one picture that isn't part of a trip (a profile picture). Returns {id, url, thumb, …}. */
+export async function uploadFile(ctx, file) {
+  const fd = new FormData();
+  fd.append("file", file, file.name);
+  return call("/photos", await ctx.getToken(), { method: "POST", body: fd });
+}
+
+/** Deletes files on the server only (pictures with no Firestore record, like an old profile picture). */
+export async function removeFiles(ctx, ids) {
+  return call("/photos/delete", await ctx.getToken(), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) });
 }
 
 // ---------- Main page photo wall (server/wall.py) ----------
