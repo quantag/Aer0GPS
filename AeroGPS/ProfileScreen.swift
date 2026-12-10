@@ -8,6 +8,7 @@ struct ProfileScreen: View {
     @EnvironmentObject private var cloud: CloudSync
     @EnvironmentObject private var store: TripStore
     @EnvironmentObject private var profiles: ProfileStore
+    @EnvironmentObject private var photos: PhotoStore
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var confirmSignOut = false
@@ -28,7 +29,10 @@ struct ProfileScreen: View {
                 aboutSection
             }
             .navigationTitle("Profile")
-            .task { await profiles.load() }               // opening the tab shows the latest (web edits too)
+            .task {
+                await profiles.load()
+                await photos.loadAll()
+            }               // opening the tab shows the latest (web edits too)
             .refreshable { await profiles.load() }
             .overlay {
                 if auth.busy {
@@ -167,6 +171,13 @@ struct ProfileScreen: View {
                 Spacer()
             }
             LabeledContent("Trips on this phone", value: "\(store.trips.count)")
+            // Photos and videos live on aerogps.site, not on the phone: show what is stored, and what still waits to upload.
+            LabeledContent("Photos & videos in the cloud") {
+                if photos.loadedAll { Text(photos.totalText) } else { ProgressView() }
+            }
+            if !photos.pending.isEmpty {
+                LabeledContent("Waiting to upload", value: "\(photos.pending.count)")
+            }
             Button {
                 Task { await cloud.syncNow() }
             } label: {

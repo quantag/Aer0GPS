@@ -231,6 +231,8 @@ final class PhotoStore: ObservableObject {
     @Published private(set) var uploadingID: UUID?
     @Published private(set) var loading: Set<PhotoOwner> = []
     @Published var lastError: String?
+    /// Every trip's and journey's photos have been loaded at least once (Photos tab, Profile counts).
+    @Published private(set) var loadedAll = false
     /// After a journey upload: where the last one went.
     @Published var journeyResult: String?
 
@@ -269,6 +271,7 @@ final class PhotoStore: ObservableObject {
         guard uid != self.uid else { return }
         self.uid = uid
         photos = [:]
+        loadedAll = false
         lastError = nil
         uploadPending()
     }
@@ -309,6 +312,14 @@ final class PhotoStore: ObservableObject {
         await withTaskGroup(of: Void.self) { group in
             for o in owners { group.addTask { await self.load(o) } }
         }
+        loadedAll = true
+    }
+
+    /// "120 · 8 videos"
+    var totalText: String {
+        let all = photos.values.flatMap { $0 }
+        let videos = all.filter(\.isVideo).count
+        return videos > 0 ? "\(all.count) · \(videos) video\(videos == 1 ? "" : "s")" : "\(all.count)"
     }
 
     // MARK: - Adding
