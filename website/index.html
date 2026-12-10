@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AeroGPS</title>
-<meta name="description" content="AeroGPS shows everything your iPhone's GPS reports: position, speed, altitude, compass and accelerometer, with an offline map and a live log. Record every flight, drive and walk as a trip. Works in Airplane Mode.">
+<title>AeroGPS – record your journey, share the story</title>
+<meta name="description" content="AeroGPS records every flight, drive, train ride and walk, places your photos and videos on the map, and turns the whole journey into an animated video report to share. With statistics, share links and backup.">
 <link rel="canonical" href="https://aerogps.site/">
-<meta property="og:title" content="AeroGPS – raw GPS for the window seat">
-<meta property="og:description" content="Live position, ground speed, altitude, compass and G-force, an offline world map and a full log of every fix. Works in Airplane Mode.">
+<meta property="og:title" content="AeroGPS – record the whole journey, get the story back">
+<meta property="og:description" content="Trips, photos and videos on the map, grouped into journeys and turned into an animated video report for TikTok, Reels and friends.">
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 <style>
@@ -68,17 +68,39 @@
     justify-self: center; width: 280px; max-width: 100%; aspect-ratio: 9 / 19; border-radius: 42px;
     background: #050b18; padding: 12px; box-shadow: 0 30px 60px rgba(0,0,0,.45), inset 0 0 0 2px #2a3b5c;
   }
-  .screen {
-    height: 100%; border-radius: 32px; overflow: hidden; background: #0f1d36;
-    display: flex; flex-direction: column; font: 10.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: #e8eefb;
-  }
-  .panel { margin: 30px 10px 8px; background: rgba(0,0,0,.45); border-radius: 10px; padding: 8px 10px; }
-  .panel .dim { color: #8fa3c8; }
-  .map { position: relative; flex: 1; background: #17335c; overflow: hidden; }
-  .map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .tabbar { display: flex; justify-content: space-around; padding: 8px 0 14px; background: #0b1528; color: #8fa3c8; font-family: -apple-system, sans-serif; font-size: 10px; }
-  .tabbar b { color: #6fa8ff; font-weight: 600; }
-
+  .screen { height: 100%; border-radius: 32px; overflow: hidden; background: #0f1d36; position: relative; }
+  .screen.video svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .vbar { position: absolute; left: 10px; right: 10px; bottom: 12px; display: flex; align-items: center; gap: 6px;
+    font: 600 10px -apple-system, BlinkMacSystemFont, sans-serif; color: #08111f; }
+  .vplay { width: 26px; height: 26px; border-radius: 50%; background: #fff; display: grid; place-items: center; font-size: 10px; flex: none; }
+  .vtrack { flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,.5); overflow: hidden; }
+  .vtrack span { display: block; width: 38%; height: 100%; background: #1f5fbf; }
+  .vchip { background: rgba(255,255,255,.85); border-radius: 13px; padding: 5px 8px; flex: none; }
+  .vchip.on { background: #6fa8ff; }
+  /* How it works */
+  .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; counter-reset: s; }
+  .step { position: relative; padding: 22px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); }
+  .step b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 16px; }
+  .step h3 { margin: 12px 0 6px; font-size: 18px; }
+  .step p { margin: 0; color: var(--muted); font-size: 15.5px; }
+  /* Journey report preview */
+  .reportcard { padding: 20px; }
+  .rc-head { display: flex; align-items: center; gap: 12px; }
+  .rc-head b { display: block; font-size: 19px; } .rc-head div span { color: var(--muted); font-size: 14px; }
+  .rc-ico { font-size: 26px; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--bg2); flex: none; }
+  .rc-share { margin-left: auto; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .rc-kinds { margin: 10px 0 0 56px; color: var(--muted); font-size: 15px; }
+  .rc-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 16px 0; }
+  .rc-stats div { background: var(--bg2); border-radius: 12px; padding: 10px 12px; }
+  .rc-stats b { display: block; font-size: 18px; } .rc-stats span { color: var(--muted); font-size: 13px; }
+  .rc-time { border-left: 2px solid var(--line); margin-left: 6px; padding-left: 14px; display: grid; gap: 8px; font-size: 15px; }
+  .rc-leg { display: flex; align-items: center; gap: 8px; } .rc-leg span { margin-left: auto; color: var(--muted); font-size: 14px; }
+  .rc-leg i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .rc-stay { color: var(--muted); font-size: 14px; display: flex; align-items: center; gap: 4px; }
+  .rc-ph { width: 26px; height: 26px; border-radius: 5px; background: linear-gradient(160deg, #1b2c55, #3f8dbf 55%, #e8f0ff 56%, #9fb7cc); display: inline-block; }
+  .rc-ph.b { background: linear-gradient(170deg, #ffcf8a, #ff8a5c 50%, #31476e 51%); }
+  .rc-ph.c { background: linear-gradient(180deg, #8ed0ff, #d8f0ff 45%, #3b6b4a 46%, #22452f); }
+  .rc-play { margin-top: 16px; text-align: center; background: var(--accent); color: #fff; border-radius: 12px; padding: 11px; font-weight: 700; }
   /* Sections */
   section { padding: 64px 0; }
   section.alt { background: var(--bg2); }
@@ -92,11 +114,6 @@
   .ico svg { width: 22px; height: 22px; }
 
   .split { display: grid; grid-template-columns: 1fr 1fr; gap: 36px; align-items: center; }
-  .log {
-    background: #0b1528; color: #dfe8f8; border-radius: 14px; padding: 16px; overflow-x: auto;
-    font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px solid #1d2f52; white-space: pre;
-  }
-  .log .g { color: #7fb0ff; } .log .h { color: #6fd38f; } .log .a { color: #ffb35c; } .log .t { color: #6f82a8; }
   .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-top: 18px; }
   .stat { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
   .stat b { display: block; font-size: 24px; letter-spacing: -.3px; }
@@ -121,11 +138,13 @@
 
   @media (max-width: 820px) {
     .hero .wrap, .split { grid-template-columns: 1fr; }
+    .steps { grid-template-columns: 1fr 1fr; }
     .grid { grid-template-columns: 1fr; }
     .hero { padding: 36px 0 48px; }
     section { padding: 48px 0; }
   }
   @media (min-width: 821px) and (max-width: 1000px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 520px) { .steps { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -140,161 +159,216 @@
         </div>
         <a class="login" href="trips.html">Log in</a>
       </div>
-      <h1>See exactly what your iPhone's GPS sees.</h1>
-      <p class="lead">Ground speed, altitude, track, compass and G-force, live. An offline world map with your flight path. Every flight, drive and walk saved as a trip, with statistics and notes. Built for the window seat; works in Airplane Mode.</p>
+      <h1>Record the whole journey. Get the story back.</h1>
+      <p class="lead">AeroGPS records every flight, drive, train ride and walk, keeps your photos and videos where you took them, and turns the whole journey into an animated report: your route on the map, your pictures in place, your music. Ready to share.</p>
       <div class="cta">
         <a class="btn primary" href="#">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M5 21h14" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M5 21h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           Download on the App Store
         </a>
-        <a class="btn ghost" href="#features">See features</a>
+        <a class="btn ghost" href="#report">See a journey report</a>
       </div>
-      <p class="note">For iPhone · Account optional · No ads · No tracking</p>
+      <p class="note">For iPhone · Reports and statistics on <a href="trips.html" style="color:#cfe0ff">aerogps.site</a> · No ads · No tracking</p>
     </div>
-
-    <div class="phone" aria-label="AeroGPS map screen">
-      <div class="screen">
-        <div class="panel">
-          59°01.418'N  5°34.766'E<br>
-          GS 351 kt (649 km/h)<br>
-          TRK 172°   ALT 30,627 ft<br>
-          <span class="dim">±3 m   fix 0 s ago</span>
-        </div>
-        <div class="map">
-          <svg viewBox="0 0 260 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-            <g stroke="rgba(255,255,255,.12)" stroke-width="1">
-              <line x1="0" y1="70" x2="260" y2="70"/><line x1="0" y1="170" x2="260" y2="170"/><line x1="0" y1="270" x2="260" y2="270"/>
-              <line x1="70" y1="0" x2="70" y2="300"/><line x1="180" y1="0" x2="180" y2="300"/>
-            </g>
-            <path fill="#33503d" d="M120 0 L260 0 L260 300 L230 300 C215 270 205 250 196 232 C188 214 170 205 158 190 C150 178 136 172 128 158 C118 140 104 136 98 120 C92 104 100 92 96 78 C92 62 78 56 82 40 C86 26 104 20 110 8 Z"/>
-            <path fill="#33503d" d="M150 300 C152 282 166 270 176 276 C184 282 180 296 182 300 Z"/>
-            <path d="M118 20 C124 70 132 120 140 168" fill="none" stroke="#ffcc33" stroke-width="3" stroke-linecap="round"/>
-            <circle cx="141" cy="172" r="16" fill="rgba(64,153,255,.15)" stroke="rgba(64,153,255,.5)"/>
-            <polygon points="143,146 136,160 148,160" fill="#4099ff"/>
-            <circle cx="141" cy="172" r="7" fill="#fff"/><circle cx="141" cy="172" r="5" fill="#4099ff"/>
-            <circle cx="104" cy="226" r="2" fill="#fff"/><text x="109" y="229" fill="#e8eefb" font-size="9" font-family="-apple-system,sans-serif">Kristiansand</text>
-            <circle cx="96" cy="60" r="2" fill="#fff"/><text x="101" y="63" fill="#e8eefb" font-size="9" font-family="-apple-system,sans-serif">Stavanger</text>
-          </svg>
-        </div>
-        <div class="tabbar"><span>Data</span><b>Map</b><span>Trips</span><span>Profile</span></div>
+    <div class="phone" aria-label="A journey report video: the route on a map, a photo in a polaroid frame and the current leg">
+      <div class="screen video">
+        <svg viewBox="0 0 270 570" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <defs>
+            <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a9d3ec"/><stop offset="1" stop-color="#8cc3e6"/></linearGradient>
+            <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#16244a"/><stop offset="1" stop-color="#2e6a8f"/></linearGradient>
+            <linearGradient id="aur" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#4fe3a0" stop-opacity="0"/><stop offset=".5" stop-color="#4fe3a0" stop-opacity=".85"/><stop offset="1" stop-color="#4fe3a0" stop-opacity="0"/></linearGradient>
+            <filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="4" stdDeviation="5" flood-opacity=".28"/></filter>
+          </defs>
+          <rect width="270" height="570" fill="url(#sea)"/>
+          <!-- land -->
+          <path fill="#e7efd9" d="M0 250 C40 230 60 260 92 240 C120 222 118 190 150 176 C178 164 182 128 214 116 C236 108 252 84 270 80 L270 570 L0 570 Z"/>
+          <path fill="#dbe8c9" d="M150 0 C160 40 140 70 168 96 C190 116 214 90 236 70 C250 56 262 30 270 22 L270 0 Z"/>
+          <path fill="#dbe8c9" d="M0 380 C30 370 46 396 70 400 C92 404 104 430 96 470 C90 500 60 520 40 570 L0 570 Z"/>
+          <g stroke="#c9d6bd" stroke-width="1" fill="none"><path d="M60 300 C100 320 140 300 170 330"/><path d="M150 220 C170 260 210 250 230 290"/></g>
+          <!-- route: flight (blue), then car (green) -->
+          <path d="M72 470 C90 380 150 250 196 152" fill="none" stroke="#2f7fe0" stroke-width="4" stroke-linecap="round"/>
+          <path d="M196 152 C206 130 216 122 226 104 C232 92 236 82 244 70" fill="none" stroke="#2fae4f" stroke-width="4" stroke-linecap="round" stroke-dasharray="1 0"/>
+          <circle cx="72" cy="470" r="5" fill="#fff" stroke="#2f7fe0" stroke-width="2.5"/>
+          <circle cx="196" cy="152" r="5" fill="#fff" stroke="#2fae4f" stroke-width="2.5"/>
+          <!-- plane -->
+          <g transform="translate(140 300) rotate(-28)" filter="url(#sh)">
+            <path d="M0 -15 C2 -15 3 -12 3 -8 L3 -3 L15 4 L15 8 L3 4 L3 11 L7 14 L7 17 L0 15 L-7 17 L-7 14 L-3 11 L-3 4 L-15 8 L-15 4 L-3 -3 L-3 -8 C-3 -12 -2 -15 0 -15 Z" fill="#fff" stroke="#1f5fbf" stroke-width="1.5"/>
+          </g>
+          <!-- title card -->
+          <g filter="url(#sh)">
+            <rect x="18" y="36" width="234" height="58" rx="12" fill="#fff" fill-opacity=".94"/>
+            <text x="32" y="62" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-size="17" font-weight="800" fill="#111d36">Norway in winter</text>
+            <text x="32" y="81" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-size="11" fill="#56627f">12 – 19 Feb · 8 days · 4 trips</text>
+          </g>
+          <!-- polaroid -->
+          <g transform="translate(150 360) rotate(4)" filter="url(#sh)">
+            <rect x="-76" y="-70" width="152" height="164" rx="4" fill="#fff"/>
+            <rect x="-66" y="-60" width="132" height="112" fill="url(#sky)"/>
+            <path d="M-66 -20 C-30 -40 10 -10 66 -34 L66 -22 C20 0 -20 -24 -66 -6 Z" fill="url(#aur)"/>
+            <circle cx="30" cy="-46" r="1.2" fill="#fff"/><circle cx="-40" cy="-50" r="1" fill="#fff"/><circle cx="50" cy="-26" r=".9" fill="#fff"/>
+            <path d="M-66 52 L-66 24 L-40 4 L-22 20 L2 -6 L30 20 L46 10 L66 26 L66 52 Z" fill="#0f2238"/>
+            <path d="M-40 4 L-33 10 L-46 12 Z M2 -6 L10 2 L-6 2 Z" fill="#e8f0ff"/>
+            <text x="-66" y="70" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-size="11" font-weight="700" fill="#111d36">Northern lights!</text>
+            <text x="-66" y="84" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-size="9" fill="#56627f">📷 14 Feb, 22:41</text>
+          </g>
+          <!-- leg card -->
+          <g filter="url(#sh)">
+            <rect x="18" y="476" width="200" height="50" rx="10" fill="#fff" fill-opacity=".95"/>
+            <rect x="26" y="486" width="3" height="30" rx="1.5" fill="#2f7fe0"/>
+            <text x="36" y="498" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-size="12" font-weight="800" fill="#111d36">✈️ Munich → Tromsø</text>
+            <text x="36" y="514" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-size="10" fill="#56627f">12 Feb · 2,341 km · 1/4</text>
+          </g>
+        </svg>
+        <div class="vbar"><span class="vplay">▶</span><span class="vtrack"><span></span></span><span class="vchip">🎵</span><span class="vchip on">⤓ Video</span></div>
       </div>
     </div>
   </div>
 </header>
-
 <main>
+  <section id="how">
+    <div class="wrap">
+      <h2>From the first take-off to the last photo.</h2>
+      <p class="sub">You travel. AeroGPS keeps the details: where you went, how you got there, what you saw. Afterwards, it puts them together.</p>
+      <div class="steps">
+        <div class="step"><b>1</b><h3>Record</h3><p>Tap record for each flight, drive, bus, train, bike ride, walk or ferry. GPS works in Airplane Mode and with the screen locked.</p></div>
+        <div class="step"><b>2</b><h3>Collect</h3><p>Take photos and short videos in the app, or add them from your library later. Each one lands on the map where and when you took it.</p></div>
+        <div class="step"><b>3</b><h3>Group</h3><p>Put the trips of one holiday or business trip into a journey. AeroGPS lays out the timeline, the stays in between and the totals.</p></div>
+        <div class="step"><b>4</b><h3>Share the report</h3><p>Play the journey as an animation, add your music, save it as a video for TikTok or Instagram, or send a link anyone can open.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="alt" id="report">
+    <div class="wrap split">
+      <div>
+        <h2>Your journey, as a story.</h2>
+        <p class="sub">The journey report turns a week of travel into a short video: a little plane or car follows your real route across the map, every leg gets its card, and your photos and clips pop up at the place you took them.</p>
+        <ul class="check">
+          <li>Vertical 1080×1920 video, sized for TikTok, Reels and Shorts</li>
+          <li>Photos in polaroid frames, video clips playing like live photos</li>
+          <li>Your own music track, faded in and out</li>
+          <li>Save to Photos or share straight from your phone</li>
+          <li>Or share a link: the journey with its map, timeline and photos, no account needed to view</li>
+        </ul>
+      </div>
+      <div class="reportcard card">
+        <div class="rc-head"><span class="rc-ico">🧭</span><div><b>Norway in winter</b><span>12 – 19 Feb · 8 days</span></div><span class="rc-share">🔗 Shared</span></div>
+        <div class="rc-kinds">✈️ 2 &nbsp; 🚗 1 &nbsp; 🚆 1</div>
+        <div class="rc-stats"><div><b>4,812 km</b><span>distance</span></div><div><b>17h 40m</b><span>travelling</span></div><div><b>38</b><span>photos &amp; videos</span></div></div>
+        <div class="rc-time">
+          <div class="rc-leg"><i style="background:#2f7fe0"></i>✈️ Munich → Tromsø <span>2,341 km</span></div>
+          <div class="rc-stay">🛏 3 days in Tromsø &nbsp;<span class="rc-ph"></span><span class="rc-ph b"></span><span class="rc-ph c"></span></div>
+          <div class="rc-leg"><i style="background:#2fae4f"></i>🚗 Tromsø → Lofoten <span>421 km</span></div>
+          <div class="rc-stay">🛏 2 days in Svolvær &nbsp;<span class="rc-ph c"></span><span class="rc-ph"></span></div>
+          <div class="rc-leg"><i style="background:#7a62e6"></i>🚆 Bodø → Trondheim <span>729 km</span></div>
+          <div class="rc-leg"><i style="background:#2f7fe0"></i>✈️ Trondheim → Munich <span>1,321 km</span></div>
+        </div>
+        <div class="rc-play">▶ Play the journey</div>
+      </div>
+    </div>
+  </section>
+
   <section id="features">
     <div class="wrap">
-      <h2>Everything the GPS reports. Nothing hidden.</h2>
-      <p class="sub">Map apps smooth things over. AeroGPS shows the real numbers, with their accuracy, as they arrive.</p>
+      <h2>Everything a journey needs.</h2>
+      <p class="sub">Recording on the iPhone, reports and statistics on the web. Your trips stay in sync between the two.</p>
       <div class="grid">
         <div class="card">
-          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></div>
-          <h3>Live position</h3>
-          <p>Latitude, longitude, altitude above sea level and ellipsoid, with horizontal and vertical accuracy for every fix.</p>
-        </div>
-        <div class="card">
-          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 16a8 8 0 1 1 16 0"/><path d="M12 16l4-5"/></svg></div>
-          <h3>Speed &amp; track</h3>
-          <p>Ground speed in knots, km/h and m/s, course over ground, and how far you've flown on the map.</p>
-        </div>
-        <div class="card">
-          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M14.5 9.5L10 11l-1.5 3.5L13 13z"/></svg></div>
-          <h3>Compass</h3>
-          <p>Magnetic and true heading with accuracy, plus the raw magnetic field in microtesla.</p>
-        </div>
-        <div class="card">
-          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12h3l3-7 4 14 3-7h5"/></svg></div>
-          <h3>G-force</h3>
-          <p>Accelerometer X, Y, Z and total load in g. Watch turbulence, take-off and landing as they happen.</p>
-        </div>
-        <div class="card">
-          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg></div>
-          <h3>Offline world map</h3>
-          <p>Coastlines, borders and 1,250 cities built into the app. Your position, accuracy circle and flight path, no download needed.</p>
-        </div>
-        <div class="card">
-          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5h14M5 10h14M5 15h9M5 20h6"/></svg></div>
-          <h3>Full log</h3>
-          <p>Every fix and compass update, timestamped to the millisecond, with NMEA sentences. Share it as text.</p>
-        </div>
-        <div class="card">
           <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 14.5l7-2.5 4-8 2 .5-2 7 5.5-2 1.5 1-6 4.5-6 3z"/><path d="M3 20h18"/></svg></div>
-          <h3>Trips &amp; logbook</h3>
-          <p>Record flights, drives, train and bike rides, walks and ferries. Departure and arrival airports are detected from takeoff and landing; flight time, distance, top speed and altitude are worked out for you.</p>
+          <h3>Every way to travel</h3>
+          <p>Flights, car, bus, train, bike, walking and ferry. Airports are detected from take-off and landing; distance, time, top speed and altitude are worked out for you.</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 8"/></svg></div>
+          <h3>Photos &amp; videos on the map</h3>
+          <p>Taken in the app or added later, each photo and clip is placed by its GPS position or by its time on your track. Taken offline? They upload when you're back online.</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg></div>
+          <h3>Journeys</h3>
+          <p>Group trips into a journey: the timeline, the stays in between, the photos of the days you spent there, and the totals for the whole trip.</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M10 9l5 2.5-5 2.5z"/><path d="M8 21h8"/></svg></div>
+          <h3>Journey video</h3>
+          <p>An animated report with your route, photos, clips and music, made in your browser and saved as an MP4 to share anywhere.</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></div>
+          <h3>Statistics</h3>
+          <p>Kilometres per month, the share of each way of travelling, your records, favourite places and an odometer that climbs with every trip. By year or month.</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></div>
+          <h3>Share by link</h3>
+          <p>Make a trip or a whole journey public with one link. Friends see the map, the timeline and the photos without an account; you can turn the link off at any time.</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><path d="M12 6v4l2.5 1.5"/></svg></div>
+          <h3>Import a route</h3>
+          <p>Forgot to record? Paste a Google Maps directions link and AeroGPS creates the trip along the route, so it still counts in your journey and your statistics.</p>
         </div>
         <div class="card">
           <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h10l4 4v14H5z"/><path d="M14 3v5h5M8 13h8M8 17h5"/></svg></div>
-          <h3>Notes on the way</h3>
-          <p>Add a note, a fuel stop or a meal while you travel. Each note keeps its time and GPS position and appears on the trip's map; fuel and food costs are added up.</p>
+          <h3>Notes &amp; costs</h3>
+          <p>Add a note, a fuel stop or a meal on the way. Each keeps its time and place on the map, and fuel and food costs are added up for the trip.</p>
         </div>
         <div class="card">
           <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18 8.5a4.5 4.5 0 0 1-.5 9.5z"/><path d="M12 11v6m-2.5-3.5L12 11l2.5 2.5"/></svg></div>
-          <h3>Backup &amp; web</h3>
-          <p>Optional sign-in with Apple or Google backs your trips up and shows them on <a href="trips.html">aerogps.site</a>. Export any trip as one complete GPX file: track, details and notes.</p>
+          <h3>Backup &amp; export</h3>
+          <p>Sign in with Apple or Google to back up and see everything on <a href="trips.html">aerogps.site</a>. Export any trip as one complete GPX file: track, details and notes.</p>
         </div>
       </div>
     </div>
   </section>
 
-  <section class="alt" id="flight">
+  <section class="alt" id="gps">
     <div class="wrap split">
       <div>
-        <h2>Made for the window seat.</h2>
-        <p class="sub">GPS keeps working in Airplane Mode, so your phone becomes a flight instrument. Hold it at the window and watch the numbers.</p>
+        <h2>Real GPS, even at 10,000 metres.</h2>
+        <p class="sub">AeroGPS started as a GPS instrument for the window seat, and the precision is still there. It records your real track, not a guess, and works where map apps give up.</p>
         <ul class="check">
-          <li>Works with no internet connection at all</li>
+          <li>Works in Airplane Mode, with no internet at all</li>
           <li>Keeps recording with the screen locked</li>
-          <li>Handles real cruise speeds and altitudes</li>
-          <li>Explains gaps: weak signal, screen lock, low power</li>
+          <li>Live speed, altitude, track, compass and G-force for the curious</li>
+          <li>An offline world map built into the app</li>
         </ul>
-        <div class="stats">
-          <div class="stat"><b>229 m/s</b><span>ground speed at cruise</span></div>
-          <div class="stat"><b>10,614 m</b><span>GPS altitude</span></div>
-          <div class="stat"><b>±2 m</b><span>position accuracy through the window</span></div>
-          <div class="stat"><b>1 Hz</b><span>a fix every second</span></div>
-        </div>
       </div>
-      <div class="log" role="img" aria-label="Sample AeroGPS log from a real flight"><span class="t">18:51:30.038</span> <span class="g">LOC</span>  #1394 lat=59.0236388 lon=5.5794320
-             hAcc=3.3m alt=9334.7m vAcc=5.1m
-             spd=180.40m/s crs=171.6° crsAcc=1.0
-<span class="t">18:51:30.038</span> <span class="g">$GPGGA</span>,165130.00,5901.4183,N,
-             00534.7659,E,1,,,9334.7,M,43.6,M,,*75
-<span class="t">18:51:30.038</span> <span class="g">$GPRMC</span>,165130.00,A,5901.4183,N,
-             00534.7659,E,350.66,171.6,221026,,,A*60
-<span class="t">18:51:32.109</span> <span class="h">HDG</span>  mag=172.7° true=175.5° acc=10.0°
-             field(uT) x=-12.7 y=-38.7 z=-34.0
-<span class="t">19:31:54.690</span> <span class="g">LOC</span>  #2532 lat=54.6264416 lon=6.7625264
-             hAcc=2.0m alt=10519.1m spd=221.00m/s
-<span class="t">19:40:22.569</span> <span class="a">APP</span>  screen unlocked</div>
+      <div class="stats">
+        <div class="stat"><b>229 m/s</b><span>ground speed at cruise</span></div>
+        <div class="stat"><b>10,614 m</b><span>GPS altitude</span></div>
+        <div class="stat"><b>±2 m</b><span>position accuracy through the window</span></div>
+        <div class="stat"><b>1 Hz</b><span>a fix every second</span></div>
+      </div>
     </div>
   </section>
 
   <section id="privacy">
     <div class="wrap split">
       <div>
-        <h2>Your trips, your choice.</h2>
-        <p class="sub" style="margin-bottom:0">Without an account, everything stays on your phone and AeroGPS needs no internet at all. Sign in only if you want a backup and access on the web. No analytics, no ads, no tracking, and you can delete your account and its data at any time.</p>
+        <h2>Your journeys, your choice.</h2>
+        <p class="sub" style="margin-bottom:0">Without an account, everything stays on your phone. Sign in for backup, photos, journeys and reports on the web. Photos and videos are stored on our own server with their hidden metadata removed. No analytics, no ads, no tracking, and you can delete your account and all its data at any time.</p>
       </div>
       <div class="card">
         <h3 style="margin-top:0">Data you control</h3>
-        <p>Signed-out use sends nothing anywhere. With an account, your trips are stored privately for you only. See the <a href="privacy.html">privacy policy</a>.</p>
+        <p>Nothing is public until you share a link, and you can unshare it whenever you like. See the <a href="privacy.html">privacy policy</a>.</p>
       </div>
     </div>
   </section>
 
   <section class="alt closing">
     <div class="wrap">
-      <h2>Turn your next trip into a travel log.</h2>
-      <p class="sub" style="margin: 0 auto 26px">Download AeroGPS before you board, get a fix on the ground, and watch the numbers climb.</p>
+      <h2>Your next trip deserves a story.</h2>
+      <p class="sub" style="margin: 0 auto 26px">Install AeroGPS before you leave, tap record, take your photos. The report makes itself.</p>
       <a class="btn primary" href="#">Download on the App Store</a>
     </div>
   </section>
 </main>
 
+
 <footer>
   <div class="wrap">
-    <span>© 2026 AeroGPS · Map data: <a href="https://www.naturalearthdata.com">Natural Earth</a></span>
+    <span>© 2026 AeroGPS · Maps: <a href="https://www.naturalearthdata.com">Natural Earth</a>, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors</span>
     <span><a href="trips.html">My trips</a> · <a href="support.html">Support</a> · <a href="privacy.html">Privacy</a> · <a href="mailto:sergii.salata@quantag-it.com">Contact</a></span>
   </div>
 </footer>
