@@ -201,16 +201,19 @@ struct TripsScreen: View {
                     Button {
                         store.startRecording(Trip(kind: startKind))
                     } label: {
-                        ZStack {
-                            Circle().fill(Color.red)
-                            Image(systemName: "record.circle").font(.system(size: 30, weight: .regular)).foregroundColor(.white)
+                        HStack(spacing: 12) {
+                            ZStack {
+                                Circle().fill(Color.red)
+                                Image(systemName: "record.circle").font(.system(size: 30, weight: .regular)).foregroundColor(.white)
+                            }
+                            .frame(width: 60, height: 60)
+                            .shadow(color: .red.opacity(0.3), radius: 5, y: 2)
+                            Text("Start new trip").font(.headline).foregroundColor(.primary)
                         }
-                        .frame(width: 60, height: 60)
-                        .shadow(color: .red.opacity(0.3), radius: 5, y: 2)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Start recording a \(startKind.name.lowercased()) trip")
-
+                    
                     Picker("Type", selection: $startKindRaw) {
                         ForEach(TripKind.allCases) { k in
                             Label(k.name, systemImage: k.icon).tag(k.rawValue)
