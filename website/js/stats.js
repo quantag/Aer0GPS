@@ -2,7 +2,7 @@
 // Charts are plain SVG. Colours per type of trip come from CSS variables (--k-<kind>), a palette checked
 // for colour-blind separation in light and dark mode; every chart also names the types in text.
 
-import * as M from "./model.js?v=202612091303";
+import * as M from "./model.js?v=202612100929";
 
 const EARTH_KM = 40075, MOON_KM = 384400;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

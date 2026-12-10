@@ -232,6 +232,8 @@ def delete_files(ids: list[str]):
             except FileNotFoundError:
                 pass
     index().remove(ids)
+    import wall                      # deleted photos leave the main page's wall too
+    wall.removed(ids)
 
 
 # ---------------------------------------------------------------- API

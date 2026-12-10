@@ -2,14 +2,14 @@
 // Firestore (users/{uid}/trips, points in users/{uid}/trips/{id}/chunks), show one trip with map,
 // statistics, notes and chart, and download it as Complete GPX. Complete GPX files can also be opened
 // locally without signing in.
-import * as M from "./model.js?v=202612091303";
-import { firebaseConfig } from "./firebase-config.js?v=202612091303";
-import { openPlayer } from "./player.js?v=202612091303";
-import { openImporter } from "./importer.js?v=202612091303";
-import { API_BASE } from "./api-config.js?v=202612091303";
-import * as Edit from "./editor.js?v=202612091303";
-import * as Photos from "./photos.js?v=202612091303";
-import * as Stats from "./stats.js?v=202612091303";
+import * as M from "./model.js?v=202612100929";
+import { firebaseConfig } from "./firebase-config.js?v=202612100929";
+import { openPlayer } from "./player.js?v=202612100929";
+import { openImporter } from "./importer.js?v=202612100929";
+import { API_BASE } from "./api-config.js?v=202612100929";
+import * as Edit from "./editor.js?v=202612100929";
+import * as Photos from "./photos.js?v=202612100929";
+import * as Stats from "./stats.js?v=202612100929";
 
 const SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
 const $ = (id) => document.getElementById(id);
@@ -40,12 +40,13 @@ const state = {
   photos: new Map(),   // trip key → photos (array) or a Promise while loading
   jphotos: new Map(),  // "owner/journey id" → photos taken between its trips (array) or a Promise
   autoPlayed: new Set(), // shared journeys whose #/s/<id>/play link already opened the player
+  wall: { items: new Map(), admin: false }, // my photos on the main page's wall: id → pending|approved|rejected
   period: (() => { try { return localStorage.getItem("aerogps.period") || ""; } catch { return ""; } })(), // "" | "2026" | "2026-12"
 };
 
 // ---------- Views ----------
 
-const VIEWS = ["loading", "signin", "list", "journeys", "journey", "stats", "detail", "message"];
+const VIEWS = ["loading", "signin", "list", "journeys", "journey", "stats", "wall", "detail", "message"];
 function show(name) {
   for (const v of VIEWS) $("view-" + v).hidden = v !== name;
 }
@@ -71,6 +72,7 @@ function render() {
     if (j) return renderJourney(j[1]);
     if (location.hash.startsWith("#/journeys")) return renderJourneys();
     if (location.hash.startsWith("#/stats")) return renderStats();
+    if (location.hash === "#/wall") return renderWallAdmin();
     return renderList();
   }
   if (state.files.length) return renderList();
@@ -111,7 +113,8 @@ async function initFirebase() {
         state.trips = []; state.points = new Map(); state.loaded = false; state.loadError = null; state.filter = "all";
         state.shared = new Map(); state.journeys = new Map(); state.tripJourney = new Map();
         state.sharedJourneys = new Map(); state.publicTrips = new Map(); state.photos = new Map(); state.jphotos = new Map();
-        if (u) loadTrips();
+        state.wall = { items: new Map(), admin: false };
+        if (u) { loadTrips(); loadWall(); }
       }
       render();
     });
@@ -606,7 +609,8 @@ function detailsHTML(t) {
 function tabsHTML(active) {
   return `<nav class="tabs"><a href="#/" class="${active === "trips" ? "on" : ""}">Trips</a>` +
     `<a href="#/journeys" class="${active === "journeys" ? "on" : ""}">Journeys</a>` +
-    `<a href="#/stats" class="${active === "stats" ? "on" : ""}">Statistics</a></nav>`;
+    `<a href="#/stats" class="${active === "stats" ? "on" : ""}">Statistics</a>` +
+    (state.wall.admin ? `<a href="#/wall" class="${active === "wall" ? "on" : ""}">Wall</a>` : "") + `</nav>`;
 }
 
 function indexJourneys() {
@@ -1109,6 +1113,69 @@ function wireJourneySection(t) {
 // ---------- Photos ----------
 
 const photoCtx = () => ({ fb: state.fb, uid: state.user.uid, getToken: () => state.user.getIdToken() });
+
+// ---------- Main page photo wall ----------
+
+async function loadWall() {
+  const uid = state.user && state.user.uid;
+  try {
+    const r = await Photos.wall.mine(photoCtx());
+    if (!state.user || state.user.uid !== uid) return;
+    state.wall = { items: new Map(Object.entries(r.items || {})), admin: !!r.admin };
+    if (state.wall.admin && state.loaded && /^#\/(journeys|stats)?$|^#?$/.test(location.hash)) render();   // shows the Wall tab
+  } catch (e) { console.warn("Wall", e); }
+}
+
+/** Viewer options for "Show on the main page" (own photos only). */
+function wallOpts(placeOfPhoto) {
+  const name = () => {
+    const parts = String((state.user && state.user.displayName) || "").trim().split(/\s+/).filter(Boolean);
+    return parts.length > 1 ? `${parts[0]} ${parts.at(-1)[0]}.` : parts[0] || "";
+  };
+  return {
+    status: (p) => state.wall.items.get(p.id),
+    defaults: (p) => ({ name: name(), place: Photos.placeName(p, placeOfPhoto(p) || ""), caption: p.caption || "" }),
+    submit: async (p, f) => { state.wall.items.set(p.id, await Photos.wall.submit(photoCtx(), p, f)); },
+    withdraw: async (p) => { await Photos.wall.withdraw(photoCtx(), p); state.wall.items.delete(p.id); },
+  };
+}
+
+/** Admin: photos waiting to appear on the main page, and those on it. */
+async function renderWallAdmin() {
+  clearMap();
+  const v = $("view-wall");
+  v.innerHTML = `<div class="listhead">${tabsHTML("wall")}</div><div id="wallbody"><div class="card empty">Loading…</div></div>`;
+  show("wall");
+  document.title = "Main page wall – AeroGPS";
+  if (!state.wall.admin) { $("wallbody").innerHTML = `<div class="card empty">Only admins can review the main page's photos.</div>`; return; }
+  const tile = (x, actions) => `<div class="wa-item" data-id="${esc(x.id)}">
+      ${x.kind === "video" ? `<video src="${esc(x.video)}" poster="${esc(x.url)}" controls preload="none"></video>` : `<a href="${esc(x.url)}" target="_blank" rel="noopener"><img src="${esc(x.thumb)}" alt=""></a>`}
+      <div class="wa-meta"><b>${esc(x.place || "—")}</b><span>${esc(x.name)}</span>${x.caption ? `<span>“${esc(x.caption)}”</span>` : ""}</div>
+      <div class="wa-act">${actions}</div></div>`;
+  try {
+    const [pending, live] = await Promise.all([Photos.wall.pending(photoCtx()),
+      fetch(`${API_BASE}/wall`, { cache: "no-store" }).then((r) => r.json()).then((j) => j.items || [])]);
+    if (location.hash !== "#/wall") return;
+    $("wallbody").innerHTML = `
+      <section class="card wa"><h2>Waiting for approval (${pending.length})</h2>
+        <p class="small">Approve only photos that are fine for everyone to see on the main page: no one shown without their agreement, no number plates or house numbers, nothing offensive.</p>
+        <div class="wa-grid">${pending.map((x) => tile(x, `<button class="primary" data-a="yes">Approve</button><button data-a="no">Reject</button>`)).join("") || '<div class="small">Nothing to review.</div>'}</div></section>
+      <section class="card wa"><h2>On the main page (${live.length})</h2>
+        <p class="small">Your own photos go up at once. <a href="index.html" target="_blank" rel="noopener">Open the main page</a></p>
+        <div class="wa-grid">${live.map((x) => tile(x, `<button data-a="down">Take down</button>`)).join("") || '<div class="small">The wall is empty, so the main page shows its usual top. Open one of your photos and choose “Show on the main page”.</div>'}</div></section>`;
+    for (const b of $("wallbody").querySelectorAll(".wa-act button")) b.onclick = async () => {
+      const id = b.closest(".wa-item").dataset.id;
+      b.disabled = true;
+      try {
+        if (b.dataset.a === "down") await Photos.wall.remove(photoCtx(), id);
+        else await Photos.wall.review(photoCtx(), id, b.dataset.a === "yes");
+        b.closest(".wa-item").remove();
+      } catch (e) { window.alert(e.message); b.disabled = false; }
+    };
+  } catch (e) {
+    $("wallbody").innerHTML = `<div class="card empty">Couldn't load: ${esc(e.message)}</div>`;
+  }
+}
 let photoLayer = null;
 
 function tripPhotos(t) {
@@ -1131,7 +1198,7 @@ function drawTripPhotos(t, list, canAdd) {
   card.hidden = !list.length && !canAdd;
   card.innerHTML = Photos.stripHTML(list, { canAdd });
   const view = (i) => Photos.openViewer(list, i, {
-    canEdit: canAdd,
+    canEdit: canAdd, wall: canAdd ? wallOpts(() => placeOf(t, true)) : null,
     onCaption: (ph, text) => Photos.setCaption(photoCtx(), t.docId, ph, text).then(() => { ph.caption = text; drawTripPhotos(t, list, canAdd); })
       .catch((e) => window.alert(`Couldn't save the caption: ${e.message}`)),
     onDelete: async (ph) => {
@@ -1238,7 +1305,7 @@ function showJourneyPhotos(j, trips, pub) {
     card.innerHTML = Photos.stripHTML(all, { canAdd: canEdit,
       empty: "Add the photos of this journey. Photos taken during a trip go to that trip; the others are shown between the trips, where they were taken." });
     const view = (i) => Photos.openViewer(all, i, {
-      canEdit, moves,
+      canEdit, moves, wall: canEdit ? wallOpts((ph) => (ph.trip ? placeOf(ph.trip, true) : ph.stopLabel ? ph.stopLabel.split(" · ")[1] : "")) : null,
       onShow: (ph) => { if (map) { map.setView([ph.lat ?? ph.pin[0], ph.lon ?? ph.pin[1]], 12); $("jmap").scrollIntoView({ behavior: "smooth", block: "nearest" }); } },
       onCaption: (ph, text) => Photos.setCaption(photoCtx(), where(ph), ph, text).then(() => {
         ph.caption = text;

@@ -336,6 +336,8 @@ def health():
 
 
 app.include_router(photos.make_router(photo_user))
+import wall  # noqa: E402  (main page photo wall)
+app.include_router(wall.make_router(photo_user))
 
 
 # ---------------------------------------------------------------- music for journey videos

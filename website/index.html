@@ -27,6 +27,7 @@
     --accent: #6fa8ff; --line: #20345a;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   html, body { margin: 0; }
   body {
     background: var(--bg); color: var(--text);
@@ -101,6 +102,28 @@
   .rc-ph.b { background: linear-gradient(170deg, #ffcf8a, #ff8a5c 50%, #31476e 51%); }
   .rc-ph.c { background: linear-gradient(180deg, #8ed0ff, #d8f0ff 45%, #3b6b4a 46%, #22452f); }
   .rc-play { margin-top: 16px; text-align: center; background: var(--accent); color: #fff; border-radius: 12px; padding: 11px; font-weight: 700; }
+  /* Photo wall (main page): community photos their owners chose to show, approved first */
+  .wallhero { background: var(--hero1); color: #f0f6ff; padding: 0 0 44px; }
+  .wallhero .topbar { padding-top: 18px; margin-bottom: 14px; }
+  .wh-nav { display: flex; gap: 10px; align-items: center; }
+  .mosaic { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-rows: 120px; gap: 6px; padding: 0 6px; grid-auto-flow: dense; }
+  .tile { position: relative; overflow: hidden; border-radius: 10px; background: #13264a; cursor: pointer; border: 0; padding: 0; color: inherit; }
+  .tile img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .5s; }
+  .tile:hover img { transform: scale(1.04); }
+  .tile .chip { position: absolute; left: 8px; bottom: 8px; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 16px);
+    background: rgba(8,17,31,.72); color: #fff; font-size: 13px; padding: 3px 10px 3px 3px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .av { width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 10px; font-weight: 700; color: #08111f; flex: none; }
+  .tile .play { position: absolute; right: 8px; top: 8px; background: rgba(8,17,31,.72); color: #fff; border-radius: 999px; font-size: 12px; padding: 2px 9px; }
+  .wh-text { text-align: center; padding-top: 30px; }
+  .wh-text h1 { font-size: clamp(30px, 5vw, 48px); line-height: 1.1; margin: 0 0 12px; letter-spacing: -.5px; }
+  .wh-text p { color: #c7d8f5; font-size: 19px; max-width: 36em; margin: 0 auto 24px; }
+  .wh-text .cta { justify-content: center; }
+  .lightbox { position: fixed; inset: 0; z-index: 50; background: rgba(4,9,18,.92); display: grid; place-items: center; padding: 20px; }
+  .lightbox figure { margin: 0; max-width: min(1000px, 100%); text-align: center; color: #e9effb; }
+  .lightbox img, .lightbox video { max-width: 100%; max-height: calc(100vh - 150px); border-radius: 10px; background: #000; }
+  .lightbox figcaption { margin-top: 10px; font-size: 15px; } .lightbox figcaption span { color: #9caecf; }
+  .lightbox .x { position: absolute; top: 14px; right: 16px; background: rgba(255,255,255,.14); color: #fff; border: 0; border-radius: 50%; width: 40px; height: 40px; font-size: 18px; cursor: pointer; }
+  @media (max-width: 820px) { .hide-narrow { display: none; } .mosaic { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 110px; } }
   /* Sections */
   section { padding: 64px 0; }
   section.alt { background: var(--bg2); }
@@ -149,7 +172,22 @@
 </head>
 <body>
 
-<header class="hero">
+<div class="wallhero" id="wallhero" hidden>
+  <div class="wrap topbar">
+    <div class="brand"><img src="icon.png" alt="AeroGPS app icon"><span>AeroGPS</span></div>
+    <div class="wh-nav"><a class="login hide-narrow" href="#how">How it works</a><a class="login" href="trips.html">Log in</a></div>
+  </div>
+  <div class="mosaic" id="mosaic" aria-label="Travel photos shared by AeroGPS travellers"></div>
+  <div class="wrap wh-text">
+    <h1>Journeys, told by the people who made them.</h1>
+    <p>Record every trip, keep your photos where you took them, and turn the whole journey into a story to share.</p>
+    <div class="cta">
+      <a class="btn primary" href="#"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M5 21h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Get the app</a>
+      <a class="btn ghost" href="#report">See a journey report</a>
+    </div>
+  </div>
+</div>
+<header class="hero" id="classichero">
   <div class="wrap">
     <div>
       <div class="topbar">
@@ -373,5 +411,66 @@
   </div>
 </footer>
 
+<script>
+// Photo wall: shown only when there are photos (their owners chose to show them; approved first).
+(async () => {
+  let items = [];
+  try { const r = await fetch("/api/wall"); if (r.ok) items = (await r.json()).items || []; } catch { return; }
+  if (!items.length) return;
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  // Newest first, a little shuffled so the wall changes between visits.
+  items = items.map((x, i) => [x, i + Math.random() * 6]).sort((a, b) => a[1] - b[1]).map((x) => x[0]);
+  const narrow = matchMedia("(max-width: 820px)").matches;
+  // Tile layouts that fill the grid exactly: [column, row, columns spanned, rows spanned] (6 columns on computers).
+  const LAYOUTS = {
+    10: [[1,1,2,3],[3,1,2,2],[5,1,2,1],[5,2,2,2],[3,3,2,2],[1,4,2,1],[5,4,2,1],[1,5,1,1],[2,5,1,1],[3,5,4,1]],
+    6: [[1,1,2,3],[3,1,2,2],[5,1,2,1],[5,2,2,1],[3,3,2,1],[5,3,2,1]],
+    4: [[1,1,3,2],[4,1,3,1],[4,2,2,1],[6,2,1,1]],
+  };
+  let n, place;
+  if (narrow) {                                          // 2 columns: big, tall + 2 small, repeated
+    const pat = [[2, 2], [1, 2], [1, 1], [1, 1], [2, 2], [1, 1], [1, 1], [2, 1]];
+    n = Math.min(items.length, pat.length);
+    const spans = pat.slice(0, n);
+    const last = spans.at(-1);                           // a lone small tile at the end gets the full width
+    if (last[0] === 1 && (n === 3 || n === 6)) spans[n - 1] = [2, 1];
+    place = (i) => `grid-column: span ${spans[i][0]}; grid-row: span ${spans[i][1]}`;
+  } else {
+    n = items.length >= 10 ? 10 : items.length >= 6 ? 6 : items.length >= 4 ? 4 : items.length;
+    const L = LAYOUTS[n];
+    place = L ? (i) => `grid-column: ${L[i][0]} / span ${L[i][2]}; grid-row: ${L[i][1]} / span ${L[i][3]}`
+              : (i) => `grid-column: span ${6 / n}; grid-row: span 3`;
+  }
+  const shown = items.slice(0, n);
+  const colors = ["#6fa8ff", "#5dcaa5", "#fac775", "#ed93b1", "#afa9ec", "#f0997b"];
+  const initials = (s) => s.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+  const hash = (s) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const mosaic = document.getElementById("mosaic");
+  mosaic.innerHTML = shown.map((x, i) => {
+    const st = place(i), big = /span (2|3)[^;]*;[^;]*span (2|3)|span 3|span 4|span 6/.test(st);
+    return `<button class="tile" data-i="${i}" style="${st}" aria-label="${esc(x.place || x.name)}">
+      <img src="${esc(big ? x.url : x.thumb)}" alt="${esc(x.caption || x.place || "Travel photo")}" loading="${i < 4 ? "eager" : "lazy"}">
+      ${x.kind === "video" ? '<span class="play">▶ video</span>' : ""}
+      <span class="chip"><span class="av" style="background:${colors[hash(x.name) % colors.length]}">${esc(initials(x.name))}</span>${esc(x.place || x.name)}</span></button>`;
+  }).join("");
+  document.getElementById("wallhero").hidden = false;
+  document.getElementById("classichero").hidden = true;
+  mosaic.onclick = (e) => {
+    const t = e.target.closest(".tile");
+    if (!t) return;
+    const x = shown[+t.dataset.i], box = document.createElement("div");
+    box.className = "lightbox";
+    box.innerHTML = `<button class="x" aria-label="Close">✕</button><figure>${x.kind === "video"
+      ? `<video src="${esc(x.video)}" poster="${esc(x.url)}" controls autoplay playsinline></video>`
+      : `<img src="${esc(x.url)}" alt="${esc(x.caption || x.place)}">`}
+      <figcaption>${x.caption ? `${esc(x.caption)}<br>` : ""}<span>${esc([x.place, x.name].filter(Boolean).join(" · "))}</span></figcaption></figure>`;
+    const close = () => { box.remove(); document.removeEventListener("keydown", key); };
+    const key = (ev) => { if (ev.key === "Escape") close(); };
+    box.onclick = (ev) => { if (ev.target === box || ev.target.classList.contains("x")) close(); };
+    document.addEventListener("keydown", key);
+    document.body.appendChild(box);
+  };
+})();
+</script>
 </body>
 </html>

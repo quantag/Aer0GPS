@@ -339,6 +339,8 @@
   .ph-view img, .ph-view video { max-width: 100%; max-height: calc(100vh - 170px); border-radius: 8px; box-shadow: 0 10px 40px rgba(0,0,0,.5); background: #000; }
   .ph-vid { position: absolute; left: 4px; bottom: 4px; font-size: 11px; font-weight: 600; color: #fff; background: rgba(0,0,0,.55); padding: 1px 6px; border-radius: 6px; }
   .ph-mkv { border-color: #ffd23f; }
+  .ph-view { overflow-y: auto; }
+  .ph-view:has(.ph-wform) img, .ph-view:has(.ph-wform) video { max-height: 34vh; }
   .ph-view figcaption { color: #e9effb; text-align: center; width: min(640px, 90vw); }
   .ph-cap { width: 100%; font: inherit; font-size: 15px; padding: 8px 12px; border-radius: 9px; border: 1px solid rgba(255,255,255,.25);
             background: rgba(255,255,255,.08); color: #fff; text-align: center; }
@@ -346,6 +348,19 @@
   .ph-meta { font-size: 13px; color: #9caecf; margin-top: 6px; }
   .ph-link { background: none; border: 0; color: #6fa8ff; cursor: pointer; font-size: 13px; padding: 0; }
   .ph-del { color: #ff6b6b; }
+  .wa { padding: 16px 18px; margin-bottom: 14px; } .wa h2 { margin: 0 0 4px; font-size: 18px; }
+  .wa-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-top: 10px; }
+  .wa-item { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+  .wa-item img, .wa-item video { width: 100%; height: 160px; object-fit: cover; display: block; background: #000; }
+  .wa-meta { padding: 8px 10px; display: grid; font-size: 13px; color: var(--muted); } .wa-meta b { color: var(--text); }
+  .wa-act { display: flex; gap: 8px; padding: 0 10px 10px; } .wa-act button { flex: 1; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--chip); cursor: pointer; }
+  .wa-act .primary { background: var(--accent); color: var(--onaccent); border-color: var(--accent); }
+  .ph-wall { margin-top: 8px; font-size: 13px; color: #9caecf; }
+  .ph-wform { text-align: left; background: rgba(255,255,255,.08); border-radius: 12px; padding: 12px 14px; max-width: 520px; margin: 0 auto; color: #e9effb; }
+  .ph-wform label { display: block; font-size: 12px; color: #9caecf; margin-top: 8px; }
+  .ph-wform input { display: block; width: 100%; margin-top: 3px; font: inherit; font-size: 14px; padding: 7px 9px; border-radius: 8px; border: 1px solid rgba(255,255,255,.25); background: rgba(0,0,0,.25); color: #fff; }
+  .ph-wform p { font-size: 12px; color: #9caecf; margin: 10px 0; }
+  .ph-wform .primary { padding: 7px 14px; }
   .ph-mv { display: block; font-size: 13px; color: #9caecf; margin-top: 8px; }
   .ph-mv select { font: inherit; font-size: 13px; margin-left: 4px; padding: 3px 6px; border-radius: 7px; background: rgba(255,255,255,.1); color: #fff; border: 1px solid rgba(255,255,255,.25); max-width: 70vw; }
   .ph-mv option { color: #000; }
@@ -441,6 +456,7 @@
 
   <div id="view-journeys" hidden></div>
   <div id="view-stats" hidden></div>
+  <div id="view-wall" hidden></div>
   <div id="view-journey" hidden></div>
   <div id="view-detail" hidden></div>
 
@@ -450,6 +466,6 @@
 <footer><a href="/">AeroGPS</a> · <a href="support.html">Support</a> · <a href="privacy.html">Privacy</a></footer>
 
 <script src="vendor/leaflet/leaflet.js"></script>
-<script type="module" src="js/trips.js?v=202612091303"></script>
+<script type="module" src="js/trips.js?v=202612100929"></script>
 </body>
 </html>

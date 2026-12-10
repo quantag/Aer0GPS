@@ -64,3 +64,11 @@ Local run: `ORS_API_KEY=… ALLOWED_ORIGINS=http://localhost:8000 uvicorn app:ap
 ## Music for journey videos
 
 `POST /api/video/music` (multipart: `video`, `music`, `duration`) adds a music track (AAC) to a journey video made in the browser, for browsers that can't encode AAC (iPhones, Chrome on Linux). ffmpeg loops/cuts and fades the music; the files are deleted after the answer is sent. Signed-in users are limited per account, others per IP (`MUSIC_RATE_LIMIT`, default 30 per hour).
+
+## Main page photo wall
+
+`server/wall.py`. Owners choose "Show on the main page" for a photo (with the name and place to show); it waits
+for an admin's approval, except an admin's own photos, which go up at once. `GET /api/wall` (public, cached 60 s)
+lists the approved ones for `index.html`; admins review on My trips → **Wall**. Set `ADMIN_UIDS` in `.env`
+(your Firebase user id: Firebase console → Authentication → Users → User UID). Stored in `wall.sqlite` next to
+`photos.db` — include it in backups.

@@ -8,8 +8,8 @@
 //   the trip id they follow ("" = before the first trip), set when the user moves a photo.
 // Without `after` a journey photo's place is worked out from its time.
 // Shared trips and journeys show their photos (see firestore.rules).
-import * as M from "./model.js?v=202612091303";
-import { API_BASE } from "./api-config.js?v=202612091303";
+import * as M from "./model.js?v=202612100929";
+import { API_BASE } from "./api-config.js?v=202612100929";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -111,6 +111,30 @@ async function call(path, token, init) {
   try { j = await r.json(); } catch { /* not JSON */ }
   if (!r.ok) throw new Error((j && j.detail) || `The photo service answered with an error (${r.status}).`);
   return j;
+}
+
+// ---------- Main page photo wall (server/wall.py) ----------
+
+const json = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+export const wall = {
+  /** {items: {photoId: "pending"|"approved"|"rejected"}, admin} */
+  mine: async (ctx) => call("/wall/mine", await ctx.getToken(), { method: "POST" }),
+  submit: async (ctx, p, f) => (await call("/wall/submit", await ctx.getToken(),
+    json({ id: p.id, name: f.name, place: f.place, caption: f.caption, kind: isVideo(p) ? "video" : "photo" }))).status,
+  withdraw: async (ctx, p) => call("/wall/withdraw", await ctx.getToken(), json({ id: p.id })),
+  pending: async (ctx) => (await call("/wall/pending", await ctx.getToken(), { method: "POST" })).items,
+  review: async (ctx, id, approve) => call("/wall/review", await ctx.getToken(), json({ id, approve })),
+  remove: async (ctx, id) => call("/wall/remove", await ctx.getToken(), json({ id })),
+};
+
+/** City-level place of a photo, for the wall: "Tromsø, Norway" (never coordinates). */
+export function placeName(p, fallback = "") {
+  if (p.lat == null) return fallback;
+  const a = M.nearestAirport(p.lat, p.lon, 80);
+  if (!a) return fallback;
+  let country = a.country;
+  try { country = new Intl.DisplayNames(["en"], { type: "region" }).of(a.country) || a.country; } catch { /* old browser */ }
+  return [a.city || a.name, country].filter(Boolean).join(", ");
 }
 
 /**
@@ -225,6 +249,42 @@ export function marker(p, onClick) {
 /**
  * Full-screen viewer. opts = {canEdit, onCaption(photo, text), onDelete(photo), onShow(photo)}.
  */
+function wallHTML(status) {
+  if (status === "approved") return `<div class="ph-wall">🌍 On the main page of aerogps.site · <button class="ph-link" data-w="down">Take it down</button></div>`;
+  if (status === "pending") return `<div class="ph-wall">⏳ Waiting for approval to appear on the main page · <button class="ph-link" data-w="down">Withdraw</button></div>`;
+  if (status === "rejected") return `<div class="ph-wall">Not shown on the main page · <button class="ph-link" data-w="down">Remove the request</button></div>`;
+  return `<div class="ph-wall"><button class="ph-link" data-w="open">🌍 Show on the main page…</button></div>`;
+}
+
+function wireWall(el, p, w, redraw) {
+  const box = el.querySelector(".ph-wall");
+  const down = box.querySelector('[data-w="down"]');
+  if (down) down.onclick = async () => {
+    down.disabled = true;
+    try { await w.withdraw(p); redraw(); } catch (e) { window.alert(e.message); down.disabled = false; }
+  };
+  const open = box.querySelector('[data-w="open"]');
+  if (!open) return;
+  open.onclick = () => {
+    const d = w.defaults(p);
+    box.innerHTML = `<div class="ph-wform">
+      <b>Show this ${isVideo(p) ? "video" : "photo"} on the main page of aerogps.site</b>
+      <label>Your name, as shown<input data-f="name" maxlength="40" value="${esc(d.name)}"></label>
+      <label>Place, as shown<input data-f="place" maxlength="80" value="${esc(d.place)}" placeholder="e.g. Tromsø, Norway"></label>
+      <label>Caption (optional)<input data-f="caption" maxlength="140" value="${esc(d.caption)}"></label>
+      <p>Everyone visiting the site can see it, with this name and place, never its exact position, time or trip. It appears after it's checked, and you can take it down at any time.</p>
+      <div><button class="primary" data-w="send">Show on the main page</button> <button class="ph-link" data-w="cancel">Cancel</button></div></div>`;
+    box.querySelector('[data-w="cancel"]').onclick = redraw;
+    box.querySelector('[data-w="send"]').onclick = async (ev) => {
+      const f = Object.fromEntries([...box.querySelectorAll("[data-f]")].map((x) => [x.dataset.f, x.value.trim()]));
+      if (!f.name) { box.querySelector('[data-f="name"]').focus(); return; }
+      ev.target.disabled = true;
+      try { await w.submit(p, f); redraw(); } catch (e) { window.alert(e.message); ev.target.disabled = false; }
+    };
+    box.querySelector('[data-f="name"]').focus();
+  };
+}
+
 export function openViewer(photos, start, opts = {}) {
   let i = start;
   const el = document.createElement("div");
@@ -254,6 +314,7 @@ export function openViewer(photos, start, opts = {}) {
           <div class="ph-meta">${esc(meta)} · ${i + 1}/${photos.length}
             ${p.lat != null && opts.onShow ? ' · <button class="ph-link" data-a="map">Show on map</button>' : ""}
             ${opts.canEdit ? ' · <button class="ph-link ph-del" data-a="del">Delete</button>' : ""}</div>
+          ${opts.canEdit && opts.wall ? wallHTML(opts.wall.status(p)) : ""}
           ${opts.canEdit && opts.moves && p.stop ? `<label class="ph-mv">Show in the journey: <select>${opts.moves.map((m) =>
             `<option value="${esc(m.value)}"${m.value === p.slotValue ? " selected" : ""}>${esc(m.label)}</option>`).join("")}</select></label>` : ""}
         </figcaption></figure>`;
@@ -276,6 +337,7 @@ export function openViewer(photos, start, opts = {}) {
     if (mv) mv.onchange = () => opts.onMove && opts.onMove(p, mv.value);
     const sm = el.querySelector('[data-a="map"]');
     if (sm) sm.onclick = () => { close(); opts.onShow(p); };
+    if (opts.canEdit && opts.wall) wireWall(el, p, opts.wall, draw);
   }
   document.addEventListener("keydown", key);
   draw();
