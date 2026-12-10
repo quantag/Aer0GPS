@@ -1,7 +1,7 @@
 // Editing trips on the website. Trips are changed in the app's own JSON (unknown fields are
 // kept), get a new updatedAt, and are saved like the app saves them, so the app takes the
 // newer copy at its next sync (and the new track, if it changed).
-import * as M from "./model.js?v=202612100945";
+import * as M from "./model.js?v=202612100949";
 
 const CHUNK = 4000;
 

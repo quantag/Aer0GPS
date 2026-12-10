@@ -92,6 +92,31 @@ class Submit(BaseModel):
     name: str = Field(max_length=40)
     caption: str = Field(default="", max_length=140)
     kind: str = Field(default="photo", max_length=10)
+    # Only to look up the town it was taken in (not stored).
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+
+
+def town(lat: float, lon: float) -> str:
+    """'Paris, France' for a position (OpenRouteService reverse geocoding), or '' when unknown."""
+    import httpx
+    from app import ORS_API_KEY, ORS_BASE
+    if not ORS_API_KEY:
+        return ""
+    try:
+        with httpx.Client(timeout=8) as c:
+            r = c.get(f"{ORS_BASE}/geocode/reverse", params={"api_key": ORS_API_KEY, "point.lat": lat, "point.lon": lon,
+                                                            "layers": "locality,localadmin,county", "size": 1})
+        if r.status_code != 200:
+            return ""
+        feats = r.json().get("features") or []
+        if not feats:
+            return ""
+        p = feats[0].get("properties") or {}
+        name = p.get("locality") or p.get("localadmin") or p.get("county") or p.get("name") or ""
+        return ", ".join(x for x in (name, p.get("country")) if x)
+    except Exception:  # noqa: BLE001 — the client's own guess is used instead
+        return ""
 
 
 class One(BaseModel):
@@ -130,10 +155,13 @@ def make_router(user_dep) -> APIRouter:
         name = _clean(body.name, 40)
         if not name:
             raise HTTPException(400, "Enter the name to show.")
+        place = _clean(body.place, 80)
+        if body.lat is not None and body.lon is not None:
+            place = _clean(town(body.lat, body.lon), 80) or place
         is_admin = uid in ADMIN_UIDS
         status = "approved" if is_admin else "pending"
         wall().run("INSERT OR REPLACE INTO wall VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                   (body.id, uid, _clean(body.place, 80), name, _clean(body.caption, 140),
+                   (body.id, uid, place, name, _clean(body.caption, 140),
                     "video" if body.kind == "video" else "photo", status, time.time(), time.time() if is_admin else None))
         _cache.clear()
         return {"status": status}

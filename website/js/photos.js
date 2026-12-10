@@ -8,8 +8,8 @@
 //   the trip id they follow ("" = before the first trip), set when the user moves a photo.
 // Without `after` a journey photo's place is worked out from its time.
 // Shared trips and journeys show their photos (see firestore.rules).
-import * as M from "./model.js?v=202612100945";
-import { API_BASE } from "./api-config.js?v=202612100945";
+import * as M from "./model.js?v=202612100949";
+import { API_BASE } from "./api-config.js?v=202612100949";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -120,7 +120,8 @@ export const wall = {
   /** {items: {photoId: "pending"|"approved"|"rejected"}, admin} */
   mine: async (ctx) => call("/wall/mine", await ctx.getToken(), { method: "POST" }),
   submit: async (ctx, p, f) => (await call("/wall/submit", await ctx.getToken(),
-    json({ id: p.id, name: f.name, place: f.place, caption: f.caption, kind: isVideo(p) ? "video" : "photo" }))).status,
+    json({ id: p.id, name: f.name, place: f.place, caption: f.caption, kind: isVideo(p) ? "video" : "photo",
+      ...(p.lat != null ? { lat: p.lat, lon: p.lon } : {}) }))).status,
   withdraw: async (ctx, p) => call("/wall/withdraw", await ctx.getToken(), json({ id: p.id })),
   pending: async (ctx) => (await call("/wall/pending", await ctx.getToken(), { method: "POST" })).items,
   review: async (ctx, id, approve) => call("/wall/review", await ctx.getToken(), json({ id, approve })),

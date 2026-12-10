@@ -106,14 +106,25 @@
   .wallhero { background: var(--hero1); color: #f0f6ff; padding: 0 0 44px; }
   .wallhero .topbar { padding-top: 18px; margin-bottom: 14px; }
   .wh-nav { display: flex; gap: 10px; align-items: center; }
-  .mosaic { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-rows: 120px; gap: 6px; padding: 0 6px; grid-auto-flow: dense; }
-  .tile { position: relative; overflow: hidden; border-radius: 10px; background: #13264a; cursor: pointer; border: 0; padding: 0; color: inherit; }
-  .tile img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .5s; }
-  .tile:hover img { transform: scale(1.04); }
-  .tile .chip { position: absolute; left: 8px; bottom: 8px; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 16px);
-    background: rgba(8,17,31,.72); color: #fff; font-size: 13px; padding: 3px 10px 3px 3px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .tile .av { width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 10px; font-weight: 700; color: #08111f; flex: none; }
-  .tile .play { position: absolute; right: 8px; top: 8px; background: rgba(8,17,31,.72); color: #fff; border-radius: 999px; font-size: 12px; padding: 2px 9px; }
+  /* Computers: a photo album of square pictures (like a profile grid). Phones: a feed of posts. */
+  .mosaic { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; max-width: 1180px; margin: 0 auto; padding: 0 16px; }
+  .tile { position: relative; flex: 0 0 calc((100% - 16px) / 5); aspect-ratio: 1; overflow: hidden; background: #13264a; cursor: pointer; border: 0; padding: 0; color: inherit; }
+  .tile img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .4s; }
+  .tile .ov { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 2px;
+    padding: 10px; background: rgba(8,17,31,.55); opacity: 0; transition: opacity .2s; text-align: left; font-size: 14px; }
+  .tile .ov b { font-size: 15px; } .tile .ov span { color: #c7d8f5; }
+  .tile:hover .ov, .tile:focus-visible .ov { opacity: 1; }
+  .tile:hover img { transform: scale(1.03); }
+  .tile .play, .post .play { position: absolute; right: 8px; top: 8px; background: rgba(8,17,31,.72); color: #fff; border-radius: 999px; font-size: 12px; padding: 2px 9px; }
+  .av { width: 32px; height: 32px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 13px; font-weight: 700; color: #08111f; flex: none; }
+  .feed { display: none; }
+  .post { background: #0d1d3a; border-radius: 14px; overflow: hidden; margin: 0 0 14px; }
+  .post-h { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
+  .post-h b { display: block; font-size: 15px; line-height: 1.2; } .post-h span { display: block; font-size: 13px; color: #9fb6dc; }
+  .post-img { position: relative; display: block; width: 100%; padding: 0; border: 0; background: #13264a; cursor: pointer; }
+  .post-img img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; display: block; }
+  .post-c { padding: 10px 12px 12px; font-size: 15px; color: #dce7fa; }
+  .more { display: block; margin: 0 auto; background: none; color: #cfe0ff; border: 1px solid rgba(255,255,255,.3); border-radius: 10px; padding: 9px 18px; font: inherit; font-weight: 600; cursor: pointer; }
   .wh-text { text-align: center; padding-top: 30px; }
   .wh-text h1 { font-size: clamp(30px, 5vw, 48px); line-height: 1.1; margin: 0 0 12px; letter-spacing: -.5px; }
   .wh-text p { color: #c7d8f5; font-size: 19px; max-width: 36em; margin: 0 auto 24px; }
@@ -123,7 +134,8 @@
   .lightbox img, .lightbox video { max-width: 100%; max-height: calc(100vh - 150px); border-radius: 10px; background: #000; }
   .lightbox figcaption { margin-top: 10px; font-size: 15px; } .lightbox figcaption span { color: #9caecf; }
   .lightbox .x { position: absolute; top: 14px; right: 16px; background: rgba(255,255,255,.14); color: #fff; border: 0; border-radius: 50%; width: 40px; height: 40px; font-size: 18px; cursor: pointer; }
-  @media (max-width: 820px) { .hide-narrow { display: none; } .mosaic { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 110px; } }
+  @media (max-width: 1100px) { .tile { flex-basis: calc((100% - 12px) / 4); } }
+  @media (max-width: 820px) { .hide-narrow { display: none; } .mosaic { display: none; } .feed { display: block; padding: 0 12px; } }
   /* Sections */
   section { padding: 64px 0; }
   section.alt { background: var(--bg2); }
@@ -178,6 +190,7 @@
     <div class="wh-nav"><a class="login hide-narrow" href="#how">How it works</a><a class="login" href="trips.html">Log in</a></div>
   </div>
   <div class="mosaic" id="mosaic" aria-label="Travel photos shared by AeroGPS travellers"></div>
+  <div class="feed" id="feed" aria-label="Travel photos shared by AeroGPS travellers"></div>
   <div class="wrap wh-text">
     <h1>Journeys, told by the people who made them.</h1>
     <p>Record every trip, keep your photos where you took them, and turn the whole journey into a story to share.</p>
@@ -420,45 +433,38 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   // Newest first, a little shuffled so the wall changes between visits.
   items = items.map((x, i) => [x, i + Math.random() * 6]).sort((a, b) => a[1] - b[1]).map((x) => x[0]);
-  const narrow = matchMedia("(max-width: 820px)").matches;
-  // Tile layouts that fill the grid exactly: [column, row, columns spanned, rows spanned] (6 columns on computers).
-  const LAYOUTS = {
-    10: [[1,1,2,3],[3,1,2,2],[5,1,2,1],[5,2,2,2],[3,3,2,2],[1,4,2,1],[5,4,2,1],[1,5,1,1],[2,5,1,1],[3,5,4,1]],
-    6: [[1,1,2,3],[3,1,2,2],[5,1,2,1],[5,2,2,1],[3,3,2,1],[5,3,2,1]],
-    4: [[1,1,3,2],[4,1,3,1],[4,2,2,1],[6,2,1,1]],
-  };
-  let n, place;
-  if (narrow) {                                          // 2 columns: big, tall + 2 small, repeated
-    const pat = [[2, 2], [1, 2], [1, 1], [1, 1], [2, 2], [1, 1], [1, 1], [2, 1]];
-    n = Math.min(items.length, pat.length);
-    const spans = pat.slice(0, n);
-    const last = spans.at(-1);                           // a lone small tile at the end gets the full width
-    if (last[0] === 1 && (n === 3 || n === 6)) spans[n - 1] = [2, 1];
-    place = (i) => `grid-column: span ${spans[i][0]}; grid-row: span ${spans[i][1]}`;
-  } else {
-    n = items.length >= 10 ? 10 : items.length >= 6 ? 6 : items.length >= 4 ? 4 : items.length;
-    const L = LAYOUTS[n];
-    place = L ? (i) => `grid-column: ${L[i][0]} / span ${L[i][2]}; grid-row: ${L[i][1]} / span ${L[i][3]}`
-              : (i) => `grid-column: span ${6 / n}; grid-row: span 3`;
-  }
-  const shown = items.slice(0, n);
   const colors = ["#6fa8ff", "#5dcaa5", "#fac775", "#ed93b1", "#afa9ec", "#f0997b"];
   const initials = (s) => s.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
   const hash = (s) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const av = (x) => `<span class="av" style="background:${colors[hash(x.name) % colors.length]}">${esc(initials(x.name))}</span>`;
+  // Computers: two rows of squares (5 or 4 across). Phones: a feed, 3 posts and "More photos".
+  const perRow = matchMedia("(max-width: 1100px)").matches ? 4 : 5;
+  const shown = items.slice(0, perRow * 2);
   const mosaic = document.getElementById("mosaic");
-  mosaic.innerHTML = shown.map((x, i) => {
-    const st = place(i), big = /span (2|3)[^;]*;[^;]*span (2|3)|span 3|span 4|span 6/.test(st);
-    return `<button class="tile" data-i="${i}" style="${st}" aria-label="${esc(x.place || x.name)}">
-      <img src="${esc(big ? x.url : x.thumb)}" alt="${esc(x.caption || x.place || "Travel photo")}" loading="${i < 4 ? "eager" : "lazy"}">
-      ${x.kind === "video" ? '<span class="play">▶ video</span>' : ""}
-      <span class="chip"><span class="av" style="background:${colors[hash(x.name) % colors.length]}">${esc(initials(x.name))}</span>${esc(x.place || x.name)}</span></button>`;
-  }).join("");
+  mosaic.innerHTML = shown.map((x, i) => `<button class="tile" data-i="${i}" aria-label="${esc([x.place, x.name].filter(Boolean).join(", "))}">
+      <img src="${esc(x.thumb)}" srcset="${esc(x.thumb)} 400w, ${esc(x.url)} 2048w" sizes="(max-width: 1100px) 25vw, 236px" alt="${esc(x.caption || x.place || "Travel photo")}" loading="lazy">
+      ${x.kind === "video" ? '<span class="play">▶</span>' : ""}
+      <span class="ov"><b>${esc(x.name)}</b><span>${esc(x.place)}</span></span></button>`).join("");
+  const feed = document.getElementById("feed");
+  let fed = 0;
+  const post = (x, i) => `<article class="post"><div class="post-h">${av(x)}<div><b>${esc(x.name)}</b><span>${esc(x.place)}</span></div></div>
+      <button class="post-img" data-i="${i}" aria-label="Open photo"><img src="${esc(x.url)}" alt="${esc(x.caption || x.place || "Travel photo")}" loading="lazy">
+      ${x.kind === "video" ? '<span class="play">▶ video</span>' : ""}</button>${x.caption ? `<div class="post-c">${esc(x.caption)}</div>` : ""}</article>`;
+  const feedMore = () => {
+    const next = items.slice(fed, fed + 3);
+    feed.querySelector(".more")?.remove();
+    feed.insertAdjacentHTML("beforeend", next.map((x, k) => post(x, fed + k)).join(""));
+    fed += next.length;
+    if (fed < items.length) feed.insertAdjacentHTML("beforeend", '<button class="more">More photos</button>');
+  };
+  feedMore();
+  feed.addEventListener("click", (e) => { if (e.target.closest(".more")) feedMore(); });
   document.getElementById("wallhero").hidden = false;
   document.getElementById("classichero").hidden = true;
-  mosaic.onclick = (e) => {
-    const t = e.target.closest(".tile");
+  const open = (e) => {
+    const t = e.target.closest("[data-i]");
     if (!t) return;
-    const x = shown[+t.dataset.i], box = document.createElement("div");
+    const x = items[+t.dataset.i], box = document.createElement("div");
     box.className = "lightbox";
     box.innerHTML = `<button class="x" aria-label="Close">✕</button><figure>${x.kind === "video"
       ? `<video src="${esc(x.video)}" poster="${esc(x.url)}" controls autoplay playsinline></video>`
@@ -470,6 +476,8 @@
     document.addEventListener("keydown", key);
     document.body.appendChild(box);
   };
+  mosaic.onclick = open;
+  feed.addEventListener("click", open);
 })();
 </script>
 </body>
