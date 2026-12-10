@@ -15,12 +15,13 @@ struct AeroGPSApp: App {
     var body: some Scene {
         WindowGroup {
             TabView {
-                ContentView()
-                    .tabItem { Label("Data", systemImage: "list.bullet.rectangle") }
-                MapScreen()
-                    .tabItem { Label("Map", systemImage: "map") }
+                // Map and Data live inside Trips while a trip is recording.
                 TripsScreen()
                     .tabItem { Label("Trips", systemImage: "airplane") }
+                JourneysTab()
+                    .tabItem { Label("Journeys", systemImage: "map.fill") }
+                PhotosTab()
+                    .tabItem { Label("Photos", systemImage: "photo.on.rectangle") }
                 ProfileScreen()
                     .tabItem { Label("Profile", systemImage: "person.crop.circle") }
             }

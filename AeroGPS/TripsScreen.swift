@@ -20,6 +20,12 @@ struct TripsScreen: View {
     /// Year / month shown (Trips list and totals).
     @State private var period = Period.all
     @State private var noteSheet: NoteSheet?
+    /// While recording: the trip itself, its live map, or the raw sensor data.
+    @State private var mode = RecordingMode.trip
+    enum RecordingMode: String, CaseIterable, Identifiable {
+        case trip = "Trip", map = "Map", data = "Data"
+        var id: String { rawValue }
+    }
     /// Type selected for the next "Start trip" (remembered between launches).
     @AppStorage("trips.startKind") private var startKindRaw = TripKind.airplane.rawValue
     private var startKind: TripKind { TripKind(rawValue: startKindRaw) ?? .airplane }
@@ -31,38 +37,18 @@ struct TripsScreen: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                recordingSection
-                Section {
-                    NavigationLink(value: TripsRoute.journeys) {
-                        Label {
-                            HStack {
-                                Text("Journeys")
-                                Spacer()
-                                if !journeys.journeys.isEmpty {
-                                    Text("\(journeys.journeys.count)").foregroundColor(.secondary)
-                                }
-                            }
-                        } icon: {
-                            Image(systemName: "map.fill").foregroundColor(.indigo)
-                        }
-                    }
-                } footer: {
-                    if journeys.journeys.isEmpty {
-                        Text("Group trips into a journey: a holiday, a business trip with all its flights and drives.")
-                    }
+            Group {
+                if store.activeTrip != nil && mode == .map {
+                    MapScreen()
+                } else if store.activeTrip != nil && mode == .data {
+                    ContentView()
+                } else {
+                    tripList
                 }
-                if hasFinished {
-                    Section {
-                        filterChips
-                            .listRowBackground(Color.clear)
-                            .listRowInsets(EdgeInsets())
-                    }
-                    totalsSection
-                }
-                tripsSection
             }
-            .navigationTitle("Trips")
+            .navigationTitle(store.activeTrip == nil || mode == .trip ? "Trips" : mode.rawValue)
+            .navigationBarTitleDisplayMode(store.activeTrip == nil ? .automatic : .inline)
+            .onChange(of: store.activeTrip?.id) { _ in mode = .trip }   // a new or stopped recording starts on the trip
             .navigationDestination(for: UUID.self) { id in
                 TripDetailView(tripID: id)
             }
@@ -73,6 +59,21 @@ struct TripsScreen: View {
                 }
             }
             .toolbar {
+                if store.activeTrip != nil {
+                    ToolbarItem(placement: .principal) {
+                        Picker("View", selection: $mode) {
+                            ForEach(RecordingMode.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(maxWidth: 260)
+                    }
+                }
+                ToolbarItem(placement: .navigationBarLeading) {
+                    if store.activeTrip == nil {
+                        Button { newTrip = Trip(kind: startKind) } label: { Image(systemName: "plus") }
+                            .accessibilityLabel("New trip with details")
+                    }
+                }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
                         Button {
@@ -121,6 +122,21 @@ struct TripsScreen: View {
             } message: {
                 Text(store.lastError ?? "")
             }
+        }
+    }
+
+    private var tripList: some View {
+        List {
+            recordingSection
+            if hasFinished {
+                Section {
+                    filterChips
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
+                }
+                totalsSection
+            }
+            tripsSection
         }
     }
 
@@ -181,59 +197,33 @@ struct TripsScreen: View {
             }
         } else {
             Section {
-                VStack(spacing: 12) {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                        ForEach(TripKind.allCases) { kind in
-                            kindTile(kind)
-                        }
-                    }
+                VStack(spacing: 14) {
                     Button {
                         store.startRecording(Trip(kind: startKind))
                     } label: {
-                        Label("Start trip", systemImage: "record.circle")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .foregroundColor(.white)
-                            .background(Color.red)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                        ZStack {
+                            Circle().fill(Color.red)
+                            Image(systemName: "record.circle").font(.system(size: 60, weight: .regular)).foregroundColor(.white)
+                        }
+                        .frame(width: 112, height: 112)
+                        .shadow(color: .red.opacity(0.35), radius: 10, y: 4)
                     }
                     .buttonStyle(.plain)
-                }
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
-                Button {
-                    newTrip = Trip(kind: startKind)
-                } label: {
-                    Label("New trip with details…", systemImage: "square.and.pencil")
-                }
-            } footer: {
-                Text(startKind == .airplane
-                     ? "Departure and arrival airports are detected from takeoff and landing. "
-                       + "Details can be added or corrected at any time."
-                     : "The route is optional. Details can be added or corrected at any time.")
-            }
-        }
-    }
+                    .accessibilityLabel("Start recording a \(startKind.name.lowercased()) trip")
 
-    /// Selectable trip type for the next "Start trip".
-    private func kindTile(_ kind: TripKind) -> some View {
-        let selected = kind == startKind
-        return Button {
-            startKindRaw = kind.rawValue
-        } label: {
-            VStack(spacing: 5) {
-                Image(systemName: kind.icon).font(.title3)
-                Text(kind.name).font(.caption.weight(.semibold))
+                    Picker("Type", selection: $startKindRaw) {
+                        ForEach(TripKind.allCases) { k in
+                            Label(k.name, systemImage: k.icon).tag(k.rawValue)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .tint(startKind.color)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .listRowBackground(Color.clear)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
-            .foregroundColor(selected ? .white : kind.color)
-            .background(selected ? kind.color : Color(.secondarySystemGroupedBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     /// "All" plus one chip per type that has trips.

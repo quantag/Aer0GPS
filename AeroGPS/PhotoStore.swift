@@ -301,6 +301,16 @@ final class PhotoStore: ObservableObject {
         }
     }
 
+    /// Photos of every trip and journey (Photos tab).
+    func loadAll() async {
+        guard uid != nil else { return }
+        let owners = (store?.trips.filter { !$0.isRecording }.map { PhotoOwner.trip($0.id) } ?? [])
+                   + (journeys?.journeys.map { PhotoOwner.journey($0.id) } ?? [])
+        await withTaskGroup(of: Void.self) { group in
+            for o in owners { group.addTask { await self.load(o) } }
+        }
+    }
+
     // MARK: - Adding
 
     /// A photo just taken with the camera: we know the time and (while recording) the GPS position.

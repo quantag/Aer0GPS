@@ -1,7 +1,7 @@
 import SwiftUI
 import CoreLocation
 
-/// Journeys list (Trips tab → Journeys).
+/// Journeys list (Journeys tab).
 struct JourneysView: View {
     @EnvironmentObject private var journeys: JourneyStore
     @EnvironmentObject private var auth: AuthManager
