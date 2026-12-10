@@ -8,8 +8,8 @@
 //   the trip id they follow ("" = before the first trip), set when the user moves a photo.
 // Without `after` a journey photo's place is worked out from its time.
 // Shared trips and journeys show their photos (see firestore.rules).
-import * as M from "./model.js?v=202612101028";
-import { API_BASE } from "./api-config.js?v=202612101028";
+import * as M from "./model.js?v=202612101040";
+import { API_BASE } from "./api-config.js?v=202612101040";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -120,11 +120,37 @@ export async function uploadFile(ctx, file) {
   return call("/photos", await ctx.getToken(), { method: "POST", body: fd });
 }
 
-/** Uploads a journey animation (MP4 made by the player) for the feed. Returns {id, url, thumb, video, …}. */
-export async function uploadAnimation(ctx, blob) {
-  const fd = new FormData();
-  fd.append("file", blob, "animation.mp4");
-  return call("/photos?animation=true", await ctx.getToken(), { method: "POST", body: fd });
+/** Uploads a journey animation (MP4 made by the player) for the feed. Returns {id, url, thumb, video, …}.
+ *  onProgress(0…1) while sending; one retry if the connection drops. */
+export async function uploadAnimation(ctx, blob, onProgress) {
+  // A copy held in memory: Safari/WebKit can fail to upload a Blob that came from a fetch() answer
+  // (the music added on the server), dropping the connection right after it starts.
+  const data = new Blob([await blob.arrayBuffer()], { type: "video/mp4" });
+  const send = (token) => new Promise((resolve, reject) => {
+    const fd = new FormData();
+    fd.append("file", data, "animation.mp4");
+    const x = new XMLHttpRequest();
+    x.open("POST", `${API_BASE}/photos?animation=true`);
+    x.setRequestHeader("Authorization", `Bearer ${token}`);
+    x.timeout = 15 * 60 * 1000;
+    x.upload.onprogress = (e) => { if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total); };
+    x.onload = () => {
+      let j = null;
+      try { j = JSON.parse(x.responseText); } catch { /* not JSON */ }
+      if (x.status >= 200 && x.status < 300 && j) resolve(j);
+      else { const e = new Error((j && j.detail) || `The photo service answered with an error (${x.status}).`); e.status = x.status; reject(e); }
+    };
+    const lost = (why) => () => reject(Object.assign(new Error(why), { network: true }));
+    x.onerror = lost("The connection to aerogps.site dropped during the upload.");
+    x.ontimeout = lost("The upload took too long.");
+    x.send(fd);
+  });
+  try { return await send(await ctx.getToken()); }
+  catch (e) {
+    if (!e.network) throw e;
+    onProgress && onProgress(0);
+    return send(await ctx.getToken());              // once more: mobile connections drop
+  }
 }
 
 /** Deletes files on the server only (pictures with no Firestore record, like an old profile picture). */

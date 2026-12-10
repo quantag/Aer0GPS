@@ -2,15 +2,15 @@
 // Firestore (users/{uid}/trips, points in users/{uid}/trips/{id}/chunks), show one trip with map,
 // statistics, notes and chart, and download it as Complete GPX. Complete GPX files can also be opened
 // locally without signing in.
-import * as M from "./model.js?v=202612101028";
-import { firebaseConfig } from "./firebase-config.js?v=202612101028";
-import { openPlayer } from "./player.js?v=202612101028";
-import { openImporter } from "./importer.js?v=202612101028";
-import { API_BASE } from "./api-config.js?v=202612101028";
-import * as Edit from "./editor.js?v=202612101028";
-import * as Photos from "./photos.js?v=202612101028";
-import * as Profile from "./profile.js?v=202612101028";
-import * as Stats from "./stats.js?v=202612101028";
+import * as M from "./model.js?v=202612101040";
+import { firebaseConfig } from "./firebase-config.js?v=202612101040";
+import { openPlayer } from "./player.js?v=202612101040";
+import { openImporter } from "./importer.js?v=202612101040";
+import { API_BASE } from "./api-config.js?v=202612101040";
+import * as Edit from "./editor.js?v=202612101040";
+import * as Photos from "./photos.js?v=202612101040";
+import * as Profile from "./profile.js?v=202612101040";
+import * as Stats from "./stats.js?v=202612101040";
 
 const SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
 const $ = (id) => document.getElementById(id);
@@ -1217,8 +1217,8 @@ function renderJourneyView(j, trips, pub) {
     // Owner only: share the animation in the feed (app Feed tab, main page).
     feed: pub ? null : {
       status: async () => ((await Photos.wall.mine(photoCtx())).animations || {})[`journey:${j.id}`] || null,
-      share: async (blob, caption) => {
-        const up = await Photos.uploadAnimation(photoCtx(), blob);
+      share: async (blob, caption, onProgress) => {
+        const up = await Photos.uploadAnimation(photoCtx(), blob, onProgress);
         const status = await Photos.wall.shareAnimation(photoCtx(), up.id,
           { name: feedName(), place: j.name, caption, ref: `journey:${j.id}` });
         return { id: up.id, status };

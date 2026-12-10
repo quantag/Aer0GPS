@@ -3,8 +3,8 @@
 //
 // Everything is drawn on one <canvas> by render(t), a pure function of the time t (seconds),
 // so the same animation can later be encoded to a video frame by frame.
-import * as M from "./model.js?v=202612101028";
-import { API_BASE } from "./api-config.js?v=202612101028";
+import * as M from "./model.js?v=202612101040";
+import { API_BASE } from "./api-config.js?v=202612101040";
 
 const TILE = 256;
 const TILE_URL = (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
@@ -1010,8 +1010,11 @@ export async function openPlayer(title, loadTrips, opts = {}) {
         blob = await makeVideo(story, { music, width: 720, height: 1280, bitrate: 4_000_000, signal: abort.signal,
           onStage: (txt) => { head.textContent = txt; }, onProgress: (f) => prog(f * 0.8) });
       }
-      head.textContent = "Uploading…"; prog(0.85);
-      feedNow = await opts.feed.share(blob, caption);
+      head.textContent = `Uploading… ${(blob.size / 1048576).toFixed(0)} MB`; prog(0.8);
+      feedNow = await opts.feed.share(blob, caption, (f) => {
+        prog(0.8 + f * 0.15);
+        if (f >= 1) head.textContent = "Preparing it for the feed…";
+      });
       prog(1);
       showFeed();
       feedBox.hidden = false;

@@ -6,9 +6,9 @@
 //   {username, name, bio, avatar, stats, updatedAt};  usernames/{username} = {uid} reserves the name.
 // Nothing is public until you switch "Public profile" on.
 
-import * as M from "./model.js?v=202612101028";
-import * as Stats from "./stats.js?v=202612101028";
-import { API_BASE } from "./api-config.js?v=202612101028";
+import * as M from "./model.js?v=202612101040";
+import * as Stats from "./stats.js?v=202612101040";
+import { API_BASE } from "./api-config.js?v=202612101040";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const nf = (n, d = 0) => n.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
