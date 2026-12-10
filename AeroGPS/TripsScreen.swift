@@ -197,16 +197,16 @@ struct TripsScreen: View {
             }
         } else {
             Section {
-                VStack(spacing: 14) {
+                VStack(spacing: 8) {
                     Button {
                         store.startRecording(Trip(kind: startKind))
                     } label: {
                         ZStack {
                             Circle().fill(Color.red)
-                            Image(systemName: "record.circle").font(.system(size: 60, weight: .regular)).foregroundColor(.white)
+                            Image(systemName: "record.circle").font(.system(size: 30, weight: .regular)).foregroundColor(.white)
                         }
-                        .frame(width: 112, height: 112)
-                        .shadow(color: .red.opacity(0.35), radius: 10, y: 4)
+                        .frame(width: 60, height: 60)
+                        .shadow(color: .red.opacity(0.3), radius: 5, y: 2)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Start recording a \(startKind.name.lowercased()) trip")
@@ -220,7 +220,7 @@ struct TripsScreen: View {
                     .tint(startKind.color)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
+                .padding(.vertical, 4)
                 .listRowBackground(Color.clear)
             }
         }
