@@ -15,6 +15,8 @@ struct AeroGPSApp: App {
     var body: some Scene {
         WindowGroup {
             TabView {
+                FeedScreen()
+                    .tabItem { Label("Feed", systemImage: "house") }
                 // Map and Data live inside Trips while a trip is recording.
                 TripsScreen()
                     .tabItem { Label("Trips", systemImage: "airplane") }
