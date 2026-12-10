@@ -2,14 +2,14 @@
 // Firestore (users/{uid}/trips, points in users/{uid}/trips/{id}/chunks), show one trip with map,
 // statistics, notes and chart, and download it as Complete GPX. Complete GPX files can also be opened
 // locally without signing in.
-import * as M from "./model.js?v=202612100929";
-import { firebaseConfig } from "./firebase-config.js?v=202612100929";
-import { openPlayer } from "./player.js?v=202612100929";
-import { openImporter } from "./importer.js?v=202612100929";
-import { API_BASE } from "./api-config.js?v=202612100929";
-import * as Edit from "./editor.js?v=202612100929";
-import * as Photos from "./photos.js?v=202612100929";
-import * as Stats from "./stats.js?v=202612100929";
+import * as M from "./model.js?v=202612100945";
+import { firebaseConfig } from "./firebase-config.js?v=202612100945";
+import { openPlayer } from "./player.js?v=202612100945";
+import { openImporter } from "./importer.js?v=202612100945";
+import { API_BASE } from "./api-config.js?v=202612100945";
+import * as Edit from "./editor.js?v=202612100945";
+import * as Photos from "./photos.js?v=202612100945";
+import * as Stats from "./stats.js?v=202612100945";
 
 const SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
 const $ = (id) => document.getElementById(id);
@@ -46,7 +46,7 @@ const state = {
 
 // ---------- Views ----------
 
-const VIEWS = ["loading", "signin", "list", "journeys", "journey", "stats", "wall", "detail", "message"];
+const VIEWS = ["loading", "signin", "list", "journeys", "journey", "stats", "wall", "media", "detail", "message"];
 function show(name) {
   for (const v of VIEWS) $("view-" + v).hidden = v !== name;
 }
@@ -72,6 +72,7 @@ function render() {
     if (j) return renderJourney(j[1]);
     if (location.hash.startsWith("#/journeys")) return renderJourneys();
     if (location.hash.startsWith("#/stats")) return renderStats();
+    if (location.hash.startsWith("#/photos")) return renderMedia();
     if (location.hash === "#/wall") return renderWallAdmin();
     return renderList();
   }
@@ -294,6 +295,99 @@ function alertBox(text) {
 function allTrips() {
   return [...state.files, ...state.trips];
 }
+
+// ---------- Photos tab: all your photos and videos, where they belong, private or public ----------
+
+state.mediaFilter = "all";
+
+async function renderMedia() {
+  clearMap();
+  const v = $("view-media");
+  v.innerHTML = `<div class="listhead">${tabsHTML("photos")}</div>
+    <div class="listbar"><div class="chips"><select class="period" id="mperiod" aria-label="Year or month"></select><span class="chips" id="mchips"></span></div></div>
+    <div id="mbody"><div class="card empty">Loading your photos…</div></div>`;
+  show("media");
+  document.title = "Photos – AeroGPS";
+  const trips = allTrips().filter((t) => t.owner === state.user.uid);
+  const journeys = [...state.journeys.values()];
+  let lists;
+  try {
+    lists = await Promise.all([
+      ...trips.map((t) => tripPhotos(t).then((l) => l.map((ph) => ({ ph, trip: t, journey: state.journeys.get(state.tripJourney.get(t.docId)) || null }))).catch(() => [])),
+      ...journeys.map((j) => journeyPhotos(j).then((l) => l.map((ph) => ({ ph, trip: null, journey: j }))).catch(() => [])),
+    ]);
+  } catch (e) { $("mbody").innerHTML = `<div class="card empty">Couldn't load your photos: ${esc(e.message)}</div>`; return; }
+  if (location.hash !== "#/photos") return;
+  const all = lists.flat();
+  const when = (x) => new Date(x.ph.takenAt || x.ph.created || 0);
+  const redraw = () => drawMedia(all, when);
+  wirePeriod($("mperiod"), all.map(when), redraw);
+  redraw();
+}
+
+function drawMedia(all, when) {
+  const isPub = (x) => state.wall.items.has(x.ph.id);
+  const inP = all.filter((x) => inPeriod(when(x)));
+  const counts = { all: inP.length, public: inP.filter(isPub).length, private: inP.filter((x) => !isPub(x)).length, video: inP.filter((x) => Photos.isVideo(x.ph)).length };
+  const f = state.mediaFilter;
+  $("mchips").innerHTML = [["all", "All"], ["public", "🌍 Public"], ["private", "🔒 Private"], ["video", "▶ Videos"]]
+    .map(([k, label]) => `<button class="chip ${f === k ? "on" : ""}" data-mf="${k}">${label} <span class="n">${counts[k]}</span></button>`).join("");
+  for (const b of $("mchips").querySelectorAll("[data-mf]")) b.onclick = () => { state.mediaFilter = b.dataset.mf; drawMedia(all, when); };
+  const shown = inP.filter((x) => f === "all" || (f === "public" ? isPub(x) : f === "private" ? !isPub(x) : Photos.isVideo(x.ph)))
+    .sort((a, b) => when(b) - when(a));
+  if (!shown.length) {
+    $("mbody").innerHTML = `<div class="card empty">${all.length ? "No photos here." : "No photos yet. Open a trip or a journey and add the photos and videos you took."}</div>`;
+    return;
+  }
+  // Grouped by journey (or by trip for trips outside a journey), newest first.
+  const groups = new Map();
+  for (const x of shown) {
+    const key = x.journey ? `j:${x.journey.id}` : `t:${x.trip.key}`;
+    if (!groups.has(key)) groups.set(key, { x, items: [] });
+    groups.get(key).items.push(x);
+  }
+  const where = (x) => x.trip ? `${KIND_EMOJI(x.trip)} ${M.title(x.trip)}` : "between the trips";
+  $("mbody").innerHTML = [...groups.values()].map((g) => {
+    const head = g.x.journey
+      ? `<a href="#/journey/${encodeURIComponent(g.x.journey.id)}">🧭 ${esc(g.x.journey.name)}</a>`
+      : `<a href="#/trip/${encodeURIComponent(g.x.trip.key)}">${esc(KIND_EMOJI(g.x.trip))} ${esc(M.title(g.x.trip))}</a>`;
+    return `<section class="card mgroup"><div class="mhead">${head}<span>${g.items.length}</span></div><div class="mgrid">${g.items.map((x) => {
+      const i = shown.indexOf(x), pub = isPub(x);
+      return `<div class="mtile"><button class="mimg" data-i="${i}" title="${esc(x.ph.caption || "")}"><img src="${esc(x.ph.thumb)}" alt="" loading="lazy">
+          ${Photos.isVideo(x.ph) ? `<span class="mvid">▶ ${esc(Photos.clipLength(x.ph))}</span>` : ""}</button>
+        <div class="mmeta"><span title="${esc(where(x))}">${g.x.journey ? esc(where(x)) : esc(when(x).toLocaleDateString(undefined, { day: "numeric", month: "short" }))}</span>
+          <button class="mvis ${pub ? "pub" : ""}" data-v="${i}" title="${pub ? "Public: may be shown on aerogps.site. Click to make private." : "Private: only you. Click to make public."}">${pub ? "🌍 Public" : "🔒 Private"}</button></div></div>`;
+    }).join("")}</div></section>`;
+  }).join("");
+  const opts = wallOpts((ph) => { const x = shown.find((y) => y.ph === ph); return x && x.trip ? placeOf(x.trip, true) : ""; });
+  for (const b of $("mbody").querySelectorAll("[data-v]")) b.onclick = async () => {
+    const x = shown[+b.dataset.v];
+    b.disabled = true;
+    try { await opts.setPublic(x.ph, !isPub(x)); drawMedia(all, when); }
+    catch (e) { window.alert(e.message); b.disabled = false; }
+  };
+  const list = shown.map((x) => x.ph);
+  for (const b of $("mbody").querySelectorAll("[data-i]")) b.onclick = () => Photos.openViewer(list, +b.dataset.i, {
+    canEdit: true, wall: opts,
+    onCaption: (ph, text) => {
+      const x = shown.find((y) => y.ph === ph);
+      return Photos.setCaption(photoCtx(), x.trip ? x.trip.docId : { journey: x.journey.id }, ph, text).then(() => { ph.caption = text; })
+        .catch((e) => window.alert(`Couldn't save the caption: ${e.message}`));
+    },
+    onDelete: async (ph) => {
+      const x = shown.find((y) => y.ph === ph);
+      try { await Photos.remove(photoCtx(), x.trip ? x.trip.docId : { journey: x.journey.id }, [ph.id]); }
+      catch (e) { window.alert(`Couldn't delete: ${e.message}`); throw e; }
+      const cache = x.trip ? state.photos.get(x.trip.key) : state.jphotos.get(`${state.user.uid}/${x.journey.id}`);
+      if (Array.isArray(cache)) cache.splice(cache.indexOf(ph), 1);
+      all.splice(all.indexOf(x), 1); state.wall.items.delete(ph.id);
+      setTimeout(() => drawMedia(all, when), 0);
+    },
+    onClose: () => drawMedia(all, when),
+  });
+}
+
+const KIND_EMOJI = (t) => (M.KINDS[t.kind] || M.KINDS.airplane).emoji;
 
 // ---------- Statistics ----------
 
@@ -609,6 +703,7 @@ function detailsHTML(t) {
 function tabsHTML(active) {
   return `<nav class="tabs"><a href="#/" class="${active === "trips" ? "on" : ""}">Trips</a>` +
     `<a href="#/journeys" class="${active === "journeys" ? "on" : ""}">Journeys</a>` +
+    `<a href="#/photos" class="${active === "photos" ? "on" : ""}">Photos</a>` +
     `<a href="#/stats" class="${active === "stats" ? "on" : ""}">Statistics</a>` +
     (state.wall.admin ? `<a href="#/wall" class="${active === "wall" ? "on" : ""}">Wall</a>` : "") + `</nav>`;
 }
@@ -1134,9 +1229,16 @@ function wallOpts(placeOfPhoto) {
   };
   return {
     status: (p) => state.wall.items.get(p.id),
-    defaults: (p) => ({ name: name(), place: Photos.placeName(p, placeOfPhoto(p) || ""), caption: p.caption || "" }),
-    submit: async (p, f) => { state.wall.items.set(p.id, await Photos.wall.submit(photoCtx(), p, f)); },
-    withdraw: async (p) => { await Photos.wall.withdraw(photoCtx(), p); state.wall.items.delete(p.id); },
+    /** Public: may be shown to everyone, with the first name and the city (never the position, time or trip). */
+    setPublic: async (p, on) => {
+      if (on) {
+        const f = { name: name() || "A traveller", place: Photos.placeName(p, placeOfPhoto(p) || ""), caption: p.caption || "" };
+        state.wall.items.set(p.id, await Photos.wall.submit(photoCtx(), p, f));
+      } else {
+        await Photos.wall.withdraw(photoCtx(), p);
+        state.wall.items.delete(p.id);
+      }
+    },
   };
 }
 

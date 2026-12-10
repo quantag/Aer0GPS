@@ -355,6 +355,21 @@
   .wa-meta { padding: 8px 10px; display: grid; font-size: 13px; color: var(--muted); } .wa-meta b { color: var(--text); }
   .wa-act { display: flex; gap: 8px; padding: 0 10px 10px; } .wa-act button { flex: 1; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--chip); cursor: pointer; }
   .wa-act .primary { background: var(--accent); color: var(--onaccent); border-color: var(--accent); }
+  .mgroup { padding: 14px 16px; margin-bottom: 14px; }
+  .mhead { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; font-weight: 600; }
+  .mhead a { color: var(--text); text-decoration: none; } .mhead a:hover { color: var(--accent); } .mhead span { color: var(--muted); font-weight: 400; font-size: 14px; }
+  .mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .mtile { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .mimg { position: relative; padding: 0; border: 0; border-radius: 10px; overflow: hidden; aspect-ratio: 1; background: var(--chip); cursor: pointer; }
+  .mimg img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .mvid { position: absolute; left: 6px; bottom: 6px; background: rgba(0,0,0,.6); color: #fff; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 6px; }
+  .mmeta { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-size: 12px; color: var(--muted); min-width: 0; }
+  .mmeta > span { max-width: 100%; }
+  .mmeta > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mvis { flex: none; border: 1px solid var(--line); background: var(--chip); color: var(--muted); border-radius: 999px; padding: 2px 9px; font-size: 12px; cursor: pointer; }
+  .mvis.pub { background: var(--accent); border-color: var(--accent); color: var(--onaccent); }
+  .ph-vis { font-weight: 600; color: #e9effb; } .ph-vis.pub { color: #8fd0a6; }
+  .ph-hint { display: block; margin-top: 3px; font-size: 12px; color: #8597b8; }
   .ph-wall { margin-top: 8px; font-size: 13px; color: #9caecf; }
   .ph-wform { text-align: left; background: rgba(255,255,255,.08); border-radius: 12px; padding: 12px 14px; max-width: 520px; margin: 0 auto; color: #e9effb; }
   .ph-wform label { display: block; font-size: 12px; color: #9caecf; margin-top: 8px; }
@@ -457,6 +472,7 @@
   <div id="view-journeys" hidden></div>
   <div id="view-stats" hidden></div>
   <div id="view-wall" hidden></div>
+  <div id="view-media" hidden></div>
   <div id="view-journey" hidden></div>
   <div id="view-detail" hidden></div>
 
@@ -466,6 +482,6 @@
 <footer><a href="/">AeroGPS</a> · <a href="support.html">Support</a> · <a href="privacy.html">Privacy</a></footer>
 
 <script src="vendor/leaflet/leaflet.js"></script>
-<script type="module" src="js/trips.js?v=202612100929"></script>
+<script type="module" src="js/trips.js?v=202612100945"></script>
 </body>
 </html>
