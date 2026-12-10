@@ -216,8 +216,11 @@ struct ProfileAvatar: View {
     let profile: CommunityProfile
     var size: CGFloat = 56
 
+    /// Your own picture if you chose one, otherwise the one from your Google/Apple sign-in.
+    private var url: URL? { profile.avatarURL ?? Auth.auth().currentUser?.photoURL }
+
     var body: some View {
-        if let url = profile.avatarURL {
+        if let url {
             AsyncImage(url: url) { img in img.resizable().scaledToFill() } placeholder: { initials }
                 .frame(width: size, height: size)
                 .clipShape(Circle())
@@ -262,7 +265,7 @@ struct CommunityProfileView: View {
                             Text(draft.avatar == nil ? "Add picture" : "Change picture")
                         }
                         if draft.avatar != nil {
-                            Button("Remove picture", role: .destructive) { draft.avatar = nil }.font(.subheadline)
+                            Button("Use sign-in picture", role: .destructive) { draft.avatar = nil }.font(.subheadline)
                         }
                     }
                 }

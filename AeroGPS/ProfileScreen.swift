@@ -20,7 +20,6 @@ struct ProfileScreen: View {
                     notConfiguredSection
                 } else if let account = auth.account {
                     accountSection(account)
-                    communitySection
                     backupSection
                     accountActions
                 } else {
@@ -107,85 +106,42 @@ struct ProfileScreen: View {
 
     // MARK: - Signed in
 
+    /// One header: your picture (Google/Apple one until you choose your own), name, e-mail or @username.
+    /// Tapping it opens the profile editor.
     private func accountSection(_ a: AuthManager.Account) -> some View {
         Section {
-            HStack(spacing: 14) {
-                avatar(a)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(!profiles.profile.name.isEmpty ? profiles.profile.name
-                         : a.name?.isEmpty == false ? a.name! : "Signed in").font(.headline)
-                    if let email = a.email {
-                        Text(email).font(.subheadline).foregroundColor(.secondary).lineLimit(1)
+            NavigationLink {
+                CommunityProfileView()
+            } label: {
+                HStack(spacing: 14) {
+                    ProfileAvatar(profile: profiles.profile, size: 56)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(!profiles.profile.name.isEmpty ? profiles.profile.name
+                             : a.name?.isEmpty == false ? a.name! : "Signed in").font(.headline)
+                        if !profiles.profile.username.isEmpty {
+                            Text("@\(profiles.profile.username)").font(.subheadline).foregroundColor(.secondary)
+                        } else if let email = a.email {
+                            Text(email).font(.subheadline).foregroundColor(.secondary).lineLimit(1)
+                        }
+                        Text(profiles.profile.isPublic ? "🌍 Public profile" : "🔒 Private profile")
+                            .font(.caption).foregroundColor(.secondary)
                     }
-                    Label("Signed in with \(a.providerName)",
-                          systemImage: a.providerName == "Apple" ? "apple.logo" : "g.circle")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
                 }
+                .padding(.vertical, 4)
             }
-            .padding(.vertical, 4)
+            if let email = a.email, !profiles.profile.username.isEmpty {
+                LabeledContent("E-mail") { Text(email).lineLimit(1) }
+            }
+            LabeledContent("Signed in with") {
+                Label(a.providerName, systemImage: a.providerName == "Apple" ? "apple.logo" : "g.circle")
+            }
             if let created = a.created {
                 LabeledContent("Member since") {
                     Text(created, style: .date)
                 }
             }
-        }
-    }
-
-    @ViewBuilder
-    private func avatar(_ a: AuthManager.Account) -> some View {
-        let size: CGFloat = 56
-        // The picture set in your community profile (app or web) wins over the Apple/Google one.
-        if profiles.profile.avatar != nil {
-            ProfileAvatar(profile: profiles.profile, size: size)
-        } else if let url = a.photoURL {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                initials(a, size: size)
-            }
-            .frame(width: size, height: size)
-            .clipShape(Circle())
-        } else {
-            initials(a, size: size)
-        }
-    }
-
-    private func initials(_ a: AuthManager.Account, size: CGFloat) -> some View {
-        let source = a.name ?? a.email ?? "?"
-        let letters = source.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
-        return Text(letters.isEmpty ? "?" : letters.uppercased())
-            .font(.system(size: size * 0.4, weight: .semibold))
-            .foregroundColor(.white)
-            .frame(width: size, height: size)
-            .background(Circle().fill(Color.accentColor))
-    }
-
-    /// Community profile: picture, name, @username, bio; private or public.
-    private var communitySection: some View {
-        Section {
-            NavigationLink {
-                CommunityProfileView()
-            } label: {
-                HStack(spacing: 12) {
-                    ProfileAvatar(profile: profiles.profile, size: 46)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(profiles.profile.name.isEmpty ? "Set up your profile" : profiles.profile.name).font(.headline)
-                        Text(profiles.profile.username.isEmpty ? "Picture, name, @username, bio" : "@\(profiles.profile.username)")
-                            .font(.subheadline).foregroundColor(.secondary)
-                    }
-                    Spacer()
-                    Text(profiles.profile.isPublic ? "🌍 Public" : "🔒 Private")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Capsule().fill(profiles.profile.isPublic ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.15)))
-                }
-                .padding(.vertical, 2)
-            }
-        } header: {
-            Text("Community profile")
         } footer: {
-            Text(profiles.profile.isPublic ? "Others can see your profile and your public photos." : "Private: nothing is shared until you make your profile public.")
+            Text("Tap your name to change your picture, name, @username, and whether others can see your profile.")
         }
     }
 
