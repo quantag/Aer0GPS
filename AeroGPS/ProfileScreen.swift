@@ -163,7 +163,9 @@ struct ProfileScreen: View {
                     Text(error).font(.subheadline)
                 } else if let last = cloud.lastSync {
                     Image(systemName: "checkmark.icloud").foregroundColor(.green)
-                    Text("Synced \(last, style: .relative) ago")
+                    TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                        Text("Synced \(Self.ago(last, now: ctx.date))")
+                    }
                 } else {
                     Image(systemName: "icloud").foregroundColor(.secondary)
                     Text("Not synced yet")
@@ -209,6 +211,16 @@ struct ProfileScreen: View {
                 LabeledContent("Trips on this phone", value: "\(store.trips.count)")
             }
         }
+    }
+
+    /// "just now", "5 min ago", "2 h ago", "yesterday" — no seconds.
+    private static func ago(_ d: Date, now: Date) -> String {
+        if now.timeIntervalSince(d) < 60 { return "just now" }
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .short
+        f.dateTimeStyle = .named
+        let minutes = (now.timeIntervalSince(d) / 60).rounded(.down) * 60
+        return f.localizedString(for: now.addingTimeInterval(-minutes), relativeTo: now)
     }
 
     private static var version: String {
