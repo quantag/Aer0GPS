@@ -29,6 +29,8 @@ struct ProfileScreen: View {
                 aboutSection
             }
             .navigationTitle("Profile")
+            .task { await profiles.load() }               // opening the tab shows the latest (web edits too)
+            .refreshable { await profiles.load() }
             .overlay {
                 if auth.busy {
                     ProgressView()
@@ -110,7 +112,8 @@ struct ProfileScreen: View {
             HStack(spacing: 14) {
                 avatar(a)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(a.name?.isEmpty == false ? a.name! : "Signed in").font(.headline)
+                    Text(!profiles.profile.name.isEmpty ? profiles.profile.name
+                         : a.name?.isEmpty == false ? a.name! : "Signed in").font(.headline)
                     if let email = a.email {
                         Text(email).font(.subheadline).foregroundColor(.secondary).lineLimit(1)
                     }
@@ -132,7 +135,10 @@ struct ProfileScreen: View {
     @ViewBuilder
     private func avatar(_ a: AuthManager.Account) -> some View {
         let size: CGFloat = 56
-        if let url = a.photoURL {
+        // The picture set in your community profile (app or web) wins over the Apple/Google one.
+        if profiles.profile.avatar != nil {
+            ProfileAvatar(profile: profiles.profile, size: size)
+        } else if let url = a.photoURL {
             AsyncImage(url: url) { image in
                 image.resizable().scaledToFill()
             } placeholder: {

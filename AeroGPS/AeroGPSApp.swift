@@ -61,7 +61,7 @@ struct AeroGPSApp: App {
                     cloud.schedule(after: 1)
                     photos.uploadPending()
                     Task { await journeys.load() }
-                    Task { await profiles.syncStats() }       // public numbers follow your trips
+                    Task { await profiles.load() }            // picks up changes made on the web; also refreshes public numbers
                 }
             }
             .onOpenURL { url in
