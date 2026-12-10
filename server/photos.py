@@ -321,6 +321,8 @@ def make_router(user_dep) -> APIRouter:
     def delete_all(uid: str = Depends(user_dep)):
         ids = index().all_of(uid)
         delete_files(ids)
+        import wall                  # account deleted: how they appeared next to public photos too
+        wall.wall().run("DELETE FROM people WHERE uid = ?", (uid,))
         return {"deleted": len(ids)}
 
     @r.post("/usage")
