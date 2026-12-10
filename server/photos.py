@@ -246,7 +246,7 @@ def make_router(user_dep) -> APIRouter:
     r = APIRouter(prefix="/api/photos")
 
     @r.post("")
-    async def upload(file: UploadFile = File(...), uid: str = Depends(user_dep)):
+    async def upload(file: UploadFile = File(...), animation: bool = False, uid: str = Depends(user_dep)):
         n, used = index().usage(uid)
         if used >= QUOTA:
             raise HTTPException(507, f"Your photo space ({QUOTA // 1048576} MB) is full. Delete some photos or videos first.")
@@ -269,9 +269,9 @@ def make_router(user_dep) -> APIRouter:
             _write(p_thumb, thumb)
             index().add(pid, uid, len(full) + len(thumb))
             return {"id": pid, **urls(pid), **info, "bytes": len(full) + len(thumb)}
-        return await _upload_video(file, uid)
+        return await _upload_video(file, uid, animation)
 
-    async def _upload_video(file: UploadFile, uid: str) -> dict:
+    async def _upload_video(file: UploadFile, uid: str, animation: bool = False) -> dict:
         if not videos.AVAILABLE:
             raise HTTPException(415, "Videos can't be added yet (the server has no video converter).")
         tmpdir = Path(tempfile.mkdtemp(prefix="aerogps-video-"))
@@ -291,7 +291,11 @@ def make_router(user_dep) -> APIRouter:
             info = videos.info_of(p)
             mp4, poster = tmpdir / "out.mp4", tmpdir / "poster.jpg"
             try:
-                meta = await asyncio.to_thread(videos.convert, src, mp4, poster, p)
+                if animation:      # journey animation for the feed: longer, poster from the map part (after the title)
+                    meta = await asyncio.to_thread(videos.convert, src, mp4, poster, p, videos.ANIMATION_MAX_SECONDS,
+                                                   min(4.0, p["duration"] / 3))
+                else:
+                    meta = await asyncio.to_thread(videos.convert, src, mp4, poster, p)
                 full, thumb, pinfo = await asyncio.to_thread(process, poster.read_bytes())
             except (ValueError, OSError, videos.subprocess.TimeoutExpired) as e:
                 log.warning("Video conversion failed: %s", e)
@@ -307,7 +311,8 @@ def make_router(user_dep) -> APIRouter:
             index().add(pid, uid, total)
             return {"id": pid, **urls(pid), "kind": "video", "video": video_url(pid), **info,
                     "duration": meta["duration"], "width": meta["width"], "height": meta["height"],
-                    "trimmed": p["duration"] > videos.MAX_SECONDS + 0.5, "bytes": total}
+                    "trimmed": p["duration"] > (videos.ANIMATION_MAX_SECONDS if animation else videos.MAX_SECONDS) + 0.5,
+                    "bytes": total}
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
 

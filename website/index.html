@@ -452,7 +452,7 @@
   let fed = 0;
   const post = (x, i) => `<article class="post"><div class="post-h">${av(x)}<div><b>${who(x)}</b><span>${esc(x.place)}</span></div></div>
       <button class="post-img" data-i="${i}" aria-label="Open photo"><img src="${esc(x.url)}" alt="${esc(x.caption || x.place || "Travel photo")}" loading="lazy">
-      ${x.kind === "video" ? '<span class="play">▶ video</span>' : ""}</button>${x.caption ? `<div class="post-c">${esc(x.caption)}</div>` : ""}</article>`;
+      ${x.kind === "video" ? `<span class="play">▶ ${x.animation ? "journey animation" : "video"}</span>` : ""}</button>${x.caption ? `<div class="post-c">${esc(x.caption)}</div>` : ""}</article>`;
   const feedMore = () => {
     const next = items.slice(fed, fed + 3);
     feed.querySelector(".more")?.remove();

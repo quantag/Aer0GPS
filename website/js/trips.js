@@ -2,15 +2,15 @@
 // Firestore (users/{uid}/trips, points in users/{uid}/trips/{id}/chunks), show one trip with map,
 // statistics, notes and chart, and download it as Complete GPX. Complete GPX files can also be opened
 // locally without signing in.
-import * as M from "./model.js?v=202612100955";
-import { firebaseConfig } from "./firebase-config.js?v=202612100955";
-import { openPlayer } from "./player.js?v=202612100955";
-import { openImporter } from "./importer.js?v=202612100955";
-import { API_BASE } from "./api-config.js?v=202612100955";
-import * as Edit from "./editor.js?v=202612100955";
-import * as Photos from "./photos.js?v=202612100955";
-import * as Profile from "./profile.js?v=202612100955";
-import * as Stats from "./stats.js?v=202612100955";
+import * as M from "./model.js?v=202612101028";
+import { firebaseConfig } from "./firebase-config.js?v=202612101028";
+import { openPlayer } from "./player.js?v=202612101028";
+import { openImporter } from "./importer.js?v=202612101028";
+import { API_BASE } from "./api-config.js?v=202612101028";
+import * as Edit from "./editor.js?v=202612101028";
+import * as Photos from "./photos.js?v=202612101028";
+import * as Profile from "./profile.js?v=202612101028";
+import * as Stats from "./stats.js?v=202612101028";
 
 const SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
 const $ = (id) => document.getElementById(id);
@@ -1214,6 +1214,17 @@ function renderJourneyView(j, trips, pub) {
     }
     return trips.map((t, i) => ({ ...t, points: pts[i], photos: [...photos[i], ...extra[i]] }));
   }, {
+    // Owner only: share the animation in the feed (app Feed tab, main page).
+    feed: pub ? null : {
+      status: async () => ((await Photos.wall.mine(photoCtx())).animations || {})[`journey:${j.id}`] || null,
+      share: async (blob, caption) => {
+        const up = await Photos.uploadAnimation(photoCtx(), blob);
+        const status = await Photos.wall.shareAnimation(photoCtx(), up.id,
+          { name: feedName(), place: j.name, caption, ref: `journey:${j.id}` });
+        return { id: up.id, status };
+      },
+      remove: (id) => Photos.wall.unshare(photoCtx(), id),
+    },
     link: async () => {
       if (pub) return playURL(pub.shareId);
       let sid = state.sharedJourneys.get(j.id);
@@ -1386,6 +1397,13 @@ async function loadWall() {
 }
 
 /** Viewer options for "Show on the main page" (own photos only). */
+/** Name shown with what the user puts in the feed: the profile's name, or "First L." from the account. */
+function feedName() {
+  if (state.profile && state.profile.name) return state.profile.name;
+  const parts = String((state.user && state.user.displayName) || "").trim().split(/\s+/).filter(Boolean);
+  return parts.length > 1 ? `${parts[0]} ${parts.at(-1)[0]}.` : parts[0] || "A traveller";
+}
+
 function wallOpts(placeOfPhoto) {
   const name = () => {
     const parts = String((state.user && state.user.displayName) || "").trim().split(/\s+/).filter(Boolean);

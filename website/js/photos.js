@@ -8,8 +8,8 @@
 //   the trip id they follow ("" = before the first trip), set when the user moves a photo.
 // Without `after` a journey photo's place is worked out from its time.
 // Shared trips and journeys show their photos (see firestore.rules).
-import * as M from "./model.js?v=202612100955";
-import { API_BASE } from "./api-config.js?v=202612100955";
+import * as M from "./model.js?v=202612101028";
+import { API_BASE } from "./api-config.js?v=202612101028";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -120,6 +120,13 @@ export async function uploadFile(ctx, file) {
   return call("/photos", await ctx.getToken(), { method: "POST", body: fd });
 }
 
+/** Uploads a journey animation (MP4 made by the player) for the feed. Returns {id, url, thumb, video, …}. */
+export async function uploadAnimation(ctx, blob) {
+  const fd = new FormData();
+  fd.append("file", blob, "animation.mp4");
+  return call("/photos?animation=true", await ctx.getToken(), { method: "POST", body: fd });
+}
+
 /** Deletes files on the server only (pictures with no Firestore record, like an old profile picture). */
 export async function removeFiles(ctx, ids) {
   return call("/photos/delete", await ctx.getToken(), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) });
@@ -135,6 +142,11 @@ export const wall = {
     json({ id: p.id, name: f.name, place: f.place, caption: f.caption, kind: isVideo(p) ? "video" : "photo",
       ...(p.lat != null ? { lat: p.lat, lon: p.lon } : {}) }))).status,
   withdraw: async (ctx, p) => call("/wall/withdraw", await ctx.getToken(), json({ id: p.id })),
+  /** Journey animation into the feed (replaces the journey's previous one). */
+  shareAnimation: async (ctx, id, f) => (await call("/wall/submit", await ctx.getToken(),
+    json({ id, name: f.name, place: f.place, caption: f.caption, kind: "animation", ref: f.ref }))).status,
+  /** Out of the feed, video deleted. */
+  unshare: async (ctx, id) => call("/wall/unshare", await ctx.getToken(), json({ id })),
   pending: async (ctx) => (await call("/wall/pending", await ctx.getToken(), { method: "POST" })).items,
   review: async (ctx, id, approve) => call("/wall/review", await ctx.getToken(), json({ id, approve })),
   remove: async (ctx, id) => call("/wall/remove", await ctx.getToken(), json({ id })),

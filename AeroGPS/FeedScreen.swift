@@ -13,6 +13,10 @@ struct FeedPost: Identifiable, Decodable, Hashable {
     let user: String?
     let kind: String?
     let video: String?
+    /// A journey animation made with AeroGPS (vertical 9:16 video).
+    let animation: Bool?
+
+    var isAnimation: Bool { animation == true }
 
     var imageURL: URL? { PhotoAPI.absolute(url) }
     var avatarURL: URL? { avatar.flatMap(PhotoAPI.absolute) }
@@ -101,7 +105,10 @@ struct FeedPostView: View {
             FeedAvatar(post: post)
             VStack(alignment: .leading, spacing: 1) {
                 Text(post.displayName).font(.subheadline.weight(.semibold))
-                if let p = post.place, !p.isEmpty {
+                if post.isAnimation {
+                    Label(post.place?.isEmpty == false ? post.place! : "Journey", systemImage: "airplane.departure")
+                        .font(.caption).foregroundColor(.secondary)
+                } else if let p = post.place, !p.isEmpty {
                     Text(p).font(.caption).foregroundColor(.secondary)
                 }
             }
@@ -112,10 +119,10 @@ struct FeedPostView: View {
         .onTapGesture { if let u = post.profileURL { openURL(u) } }
     }
 
-    /// 4:5 like Instagram; a video shows its poster with a play button until tapped.
+    /// 4:5 like Instagram (journey animations 9:16, like a reel); a video shows its poster with a play button until tapped.
     private var media: some View {
         Color(.secondarySystemBackground)
-            .aspectRatio(4 / 5, contentMode: .fit)
+            .aspectRatio(post.isAnimation ? 9 / 16 : 4 / 5, contentMode: .fit)
             .overlay {
                 if let player {
                     VideoPlayer(player: player)
@@ -128,6 +135,19 @@ struct FeedPostView: View {
                         } else {
                             ProgressView()
                         }
+                    }
+                    if post.isAnimation {
+                        VStack {
+                            HStack {
+                                Label("Journey animation", systemImage: "map")
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 8).padding(.vertical, 4)
+                                    .background(.ultraThinMaterial).clipShape(Capsule())
+                                Spacer()
+                            }
+                            Spacer()
+                        }
+                        .padding(10)
                     }
                     if post.videoURL != nil {
                         Image(systemName: "play.fill")

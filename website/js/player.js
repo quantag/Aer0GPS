@@ -3,8 +3,8 @@
 //
 // Everything is drawn on one <canvas> by render(t), a pure function of the time t (seconds),
 // so the same animation can later be encoded to a video frame by frame.
-import * as M from "./model.js?v=202612100955";
-import { API_BASE } from "./api-config.js?v=202612100955";
+import * as M from "./model.js?v=202612101028";
+import { API_BASE } from "./api-config.js?v=202612101028";
 
 const TILE = 256;
 const TILE_URL = (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
@@ -720,11 +720,11 @@ export async function makeVideo(story, opts = {}) {
   }
 }
 
-async function encodeVideo(story, { width = 1080, height = 1920, fps = 30, onProgress, signal, music = null, audio = null } = {}) {
+async function encodeVideo(story, { width = 1080, height = 1920, fps = 30, bitrate = 8_000_000, onProgress, signal, music = null, audio = null } = {}) {
   const { Muxer, ArrayBufferTarget } = await import("../vendor/mp4-muxer/mp4-muxer.mjs");
   let config = null;
   for (const codec of ["avc1.640033", "avc1.640028", "avc1.4d0033", "avc1.42003e"]) {
-    const c = { codec, width, height, bitrate: 8_000_000, framerate: fps, avc: { format: "avc" } };
+    const c = { codec, width, height, bitrate, framerate: fps, avc: { format: "avc" } };
     try { if ((await VideoEncoder.isConfigSupported(c)).supported) { config = c; break; } } catch { /* next */ }
   }
   if (!config) throw new Error("This browser can't encode H.264 video.");
@@ -792,6 +792,7 @@ export async function openPlayer(title, loadTrips, opts = {}) {
       <button class="pvid ghost2" data-a="music" title="Add music to the video: an audio file, or a video whose sound you want">🎵 Music</button>
       <input type="file" accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.ogg,.mp4,.mov" data-r="musicfile" hidden>
       ${opts.link ? '<button class="pvid ghost2" data-a="link" disabled>🔗 Link</button>' : ""}
+      ${opts.feed ? '<button class="pvid ghost2" data-a="feed" disabled title="Share this animation in the AeroGPS feed">🌍 Feed</button>' : ""}
       <button class="pvid" data-a="video" disabled>⤓ Video</button>
       <button class="pbtn" data-a="close" aria-label="Close">✕</button></div>
     <div class="pmake" hidden><div class="pmk"><b>Making video…</b><div class="pprog"><div></div></div>
@@ -800,6 +801,14 @@ export async function openPlayer(title, loadTrips, opts = {}) {
       <button class="primary" data-a="sharefile" hidden>Save to Photos / Share…</button>
       <button class="primary" data-a="save">⤓ Download</button>
       <button class="linkbtn" data-a="donex">Close</button></div></div>
+    <div class="pmake" data-r="feed" hidden><div class="pmk"><b>Share in the feed</b>
+      <span class="small" data-r="fstate"></span>
+      <span class="small">Everyone sees the animation in the AeroGPS app's feed and on aerogps.site, with your name and the journey's name.
+        It shows the journey's route on the map and its photos. Your other trips and photos stay private.</span>
+      <input data-r="fcap" maxlength="140" placeholder="Say something about this journey (optional)">
+      <button class="primary" data-a="fshare">🌍 Share in the feed</button>
+      <button class="linkbtn" data-a="fremove" hidden>Remove from the feed</button>
+      <button class="linkbtn" data-a="fx">Close</button></div></div>
     <div class="pmake" data-r="link" hidden><div class="pmk"><b>Share the animation</b>
       <span class="small">Anyone with this link can watch this journey's animation and see its trips.</span>
       <div class="sharelink"><input readonly data-r="url"><button class="primary" data-a="copy">Copy</button></div>
@@ -894,7 +903,7 @@ export async function openPlayer(title, loadTrips, opts = {}) {
   };
   btn.onclick = () => (playing ? pause() : play());
   const vbtn = el.querySelector('[data-a="video"]'), make = el.querySelector(".pmake");
-  let abort = null;
+  let abort = null, lastVideo = null;
   vbtn.onclick = async () => {
     if (!story) return;
     if (!canMakeVideo()) { window.alert("This browser can't make videos. Try a current Chrome, Edge or Safari."); return; }
@@ -905,6 +914,7 @@ export async function openPlayer(title, loadTrips, opts = {}) {
     const bar = make.querySelector(".pprog div"), pct = make.querySelector('[data-r="pct"]');
     try {
       const blob = await makeVideo(story, { music, signal: abort.signal, onStage: (txt) => { make.querySelector("b").textContent = txt; }, onProgress: (f) => { bar.style.width = `${f * 100}%`; pct.textContent = `${Math.round(f * 100)}%`; } });
+      lastVideo = { blob, music };
       showDone(blob);
     } catch (e) {
       if (e.name !== "AbortError") { console.error(e); window.alert(`Couldn't make the video: ${e.message || e}`); }
@@ -958,6 +968,57 @@ export async function openPlayer(title, loadTrips, opts = {}) {
     done.hidden = false;
   }
   done.querySelector('[data-a="donex"]').onclick = () => { done.hidden = true; };
+
+  // Feed: the animation as a video post everyone can see (made at 720p unless a video was already made).
+  const fbtn = el.querySelector('[data-a="feed"]'), feedBox = el.querySelector('[data-r="feed"]');
+  let feedNow = null;          // {id, status} of this journey's animation in the feed
+  const showFeed = () => {
+    const st = feedBox.querySelector('[data-r="fstate"]');
+    st.textContent = !feedNow ? "" : feedNow.status === "approved" ? "✓ This journey's animation is in the feed. Sharing again replaces it."
+      : feedNow.status === "pending" ? "⏳ Shared — it appears in the feed after a quick review. Sharing again replaces it."
+      : "This animation wasn't accepted for the feed.";
+    feedBox.querySelector('[data-a="fshare"]').textContent = feedNow ? "🌍 Share this version" : "🌍 Share in the feed";
+    feedBox.querySelector('[data-a="fremove"]').hidden = !feedNow;
+    if (fbtn) { fbtn.classList.toggle("on", !!feedNow); fbtn.textContent = feedNow ? "🌍 In feed" : "🌍 Feed"; }
+  };
+  if (fbtn) fbtn.onclick = async () => {
+    pause();
+    try { feedNow = await opts.feed.status(); } catch (e) { console.warn(e); }
+    showFeed();
+    feedBox.hidden = false;
+  };
+  feedBox.querySelector('[data-a="fx"]').onclick = () => { feedBox.hidden = true; };
+  feedBox.querySelector('[data-a="fremove"]').onclick = async (ev) => {
+    if (!feedNow || !window.confirm("Remove this animation from the feed?")) return;
+    ev.target.disabled = true;
+    try { await opts.feed.remove(feedNow.id); feedNow = null; showFeed(); }
+    catch (e) { window.alert(e.message || String(e)); }
+    ev.target.disabled = false;
+  };
+  feedBox.querySelector('[data-a="fshare"]').onclick = async () => {
+    if (!canMakeVideo()) { window.alert("This browser can't make videos. Try a current Chrome, Edge or Safari."); return; }
+    const caption = feedBox.querySelector('[data-r="fcap"]').value.trim();
+    feedBox.hidden = true;
+    abort = new AbortController();
+    make.hidden = false;
+    const head = make.querySelector("b"), bar = make.querySelector(".pprog div"), pct = make.querySelector('[data-r="pct"]');
+    const prog = (f) => { bar.style.width = `${f * 100}%`; pct.textContent = `${Math.round(f * 100)}%`; };
+    try {
+      let blob = lastVideo && lastVideo.music === music ? lastVideo.blob : null;
+      if (!blob) {
+        head.textContent = "Making the video…";
+        blob = await makeVideo(story, { music, width: 720, height: 1280, bitrate: 4_000_000, signal: abort.signal,
+          onStage: (txt) => { head.textContent = txt; }, onProgress: (f) => prog(f * 0.8) });
+      }
+      head.textContent = "Uploading…"; prog(0.85);
+      feedNow = await opts.feed.share(blob, caption);
+      prog(1);
+      showFeed();
+      feedBox.hidden = false;
+    } catch (e) {
+      if (e.name !== "AbortError") { console.error(e); window.alert(`Couldn't share the animation: ${e.message || e}`); }
+    } finally { make.hidden = true; abort = null; head.textContent = "Making video…"; }
+  };
 
   // Link to the animation (shares the journey).
   const lbtn = el.querySelector('[data-a="link"]'), linkBox = el.querySelector('[data-r="link"]');
@@ -1040,6 +1101,7 @@ export async function openPlayer(title, loadTrips, opts = {}) {
     msg.hidden = true;
     vbtn.disabled = false;
     if (lbtn) lbtn.disabled = false;
+    if (fbtn) fbtn.disabled = false;
     // Warm up the tiles of the opening view, then start.
     draw();
     setTimeout(() => { if (!closed) play(); }, 700);

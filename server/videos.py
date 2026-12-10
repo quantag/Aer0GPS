@@ -21,6 +21,8 @@ FFPROBE = shutil.which("ffprobe")
 AVAILABLE = bool(FFMPEG and FFPROBE)
 
 MAX_SECONDS = float(os.environ.get("VIDEO_MAX_SECONDS", "60"))
+# Journey animations shared to the feed (made by the web player) may be longer.
+ANIMATION_MAX_SECONDS = float(os.environ.get("ANIMATION_MAX_SECONDS", "300"))
 SIZE = int(os.environ.get("VIDEO_SIZE", "1280"))            # longest side: 1280 = 720p
 RATE = os.environ.get("VIDEO_BITRATE", "2500k")
 TIMEOUT = int(os.environ.get("VIDEO_TIMEOUT", "240"))
@@ -109,9 +111,10 @@ def _run(args: list[str]):
         raise VideoError((r.stderr or b"").decode("utf-8", "replace")[-600:])
 
 
-def convert(src: Path, out_mp4: Path, out_poster: Path, p: dict) -> dict:
+def convert(src: Path, out_mp4: Path, out_poster: Path, p: dict, max_seconds: float = MAX_SECONDS,
+            poster_at: float | None = None) -> dict:
     """src → web MP4 + poster JPEG (full size frame). Returns {duration, width, height}."""
-    duration = min(p["duration"], MAX_SECONDS)
+    duration = min(p["duration"], max_seconds)
     scale = f"scale='if(gte(iw,ih),min({SIZE},iw),-2)':'if(gte(iw,ih),-2,min({SIZE},ih))'"
     sdr = "format=yuv420p"
     if p["hdr"]:      # iPhone HDR (HLG / PQ) → normal colours
@@ -130,7 +133,7 @@ def convert(src: Path, out_mp4: Path, out_poster: Path, p: dict) -> dict:
             if not p["hdr"]:
                 raise
             _run(base + ["-vf", f"format=yuv420p,{scale},setsar=1"] + enc)     # no zscale: plain conversion
-        at = min(0.5, duration / 3)
+        at = min(0.5, duration / 3) if poster_at is None else min(poster_at, duration * 0.9)
         _run([FFMPEG, "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{at:.2f}", "-i", str(out_mp4),
               "-frames:v", "1", "-q:v", "2", str(out_poster)])
     q = probe(out_mp4)

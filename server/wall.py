@@ -40,6 +40,11 @@ class Wall:
             id TEXT PRIMARY KEY, uid TEXT NOT NULL, place TEXT NOT NULL, name TEXT NOT NULL, caption TEXT NOT NULL,
             kind TEXT NOT NULL, status TEXT NOT NULL, created REAL NOT NULL, reviewed REAL)""")
         self.db.execute("CREATE INDEX IF NOT EXISTS wall_status ON wall(status, reviewed)")
+        # Journey animations shared to the feed: ref = "journey:<id>" (one per journey; sharing again replaces it).
+        try:
+            self.db.execute("ALTER TABLE wall ADD COLUMN ref TEXT")
+        except sqlite3.OperationalError:
+            pass                                               # already there
         # How a person appears with their public photos (from their profile): name, picture, and their
         # @username only while their profile is public (links to it).
         self.db.execute("CREATE TABLE IF NOT EXISTS people (uid TEXT PRIMARY KEY, name TEXT NOT NULL, avatar TEXT, username TEXT)")
@@ -84,9 +89,11 @@ def _item(r: dict) -> dict:
         out["avatar"] = photos.urls(r["avatar"])["thumb"]
     if r.get("username"):
         out["user"] = r["username"]
-    if r["kind"] == "video":
+    if r["kind"] in ("video", "animation"):
         out["kind"] = "video"
         out["video"] = photos.video_url(r["id"])
+    if r["kind"] == "animation":
+        out["animation"] = True                 # a journey animation made with AeroGPS
     return out
 
 
@@ -98,7 +105,8 @@ class Submit(BaseModel):
     place: str = Field(default="", max_length=80)
     name: str = Field(max_length=40)
     caption: str = Field(default="", max_length=140)
-    kind: str = Field(default="photo", max_length=10)
+    kind: str = Field(default="photo", max_length=10)          # photo | video | animation
+    ref: str | None = Field(default=None, max_length=80)       # animation: "journey:<id>"
     # Only to look up the town it was taken in (not stored).
     lat: float | None = Field(default=None, ge=-90, le=90)
     lon: float | None = Field(default=None, ge=-180, le=180)
@@ -194,9 +202,18 @@ def make_router(user_dep) -> APIRouter:
             place = _clean(town(body.lat, body.lon), 80) or place
         is_admin = uid in ADMIN_UIDS
         status = "approved" if is_admin else "pending"
-        wall().run("INSERT OR REPLACE INTO wall VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        kind = body.kind if body.kind in ("video", "animation") else "photo"
+        ref = _clean(body.ref or "", 80) if kind == "animation" else None
+        if ref:
+            # A new animation of the same journey replaces the one in the feed (its files too).
+            old = [x["id"] for x in wall().rows("SELECT id FROM wall WHERE uid = ? AND ref = ? AND id != ?", (uid, ref, body.id))]
+            if old:
+                photos.delete_files(photos.index().owned(uid, old))
+                removed(old)
+        wall().run("INSERT OR REPLACE INTO wall (id, uid, place, name, caption, kind, status, created, reviewed, ref) "
+                   "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                    (body.id, uid, place, name, _clean(body.caption, 140),
-                    "video" if body.kind == "video" else "photo", status, time.time(), time.time() if is_admin else None))
+                    kind, status, time.time(), time.time() if is_admin else None, ref))
         _cache.clear()
         return {"status": status}
 
@@ -208,9 +225,21 @@ def make_router(user_dep) -> APIRouter:
 
     @r.post("/mine")
     def mine(uid: str = Depends(user_dep)):
-        """Status of the user's own photos on the wall: {id: pending|approved|rejected}."""
-        return {"items": {x["id"]: x["status"] for x in wall().rows("SELECT id, status FROM wall WHERE uid = ?", (uid,))},
+        """Status of the user's own photos on the wall: {id: pending|approved|rejected};
+        animations: {ref: {id, status}}."""
+        rows = wall().rows("SELECT id, status, ref FROM wall WHERE uid = ?", (uid,))
+        return {"items": {x["id"]: x["status"] for x in rows},
+                "animations": {x["ref"]: {"id": x["id"], "status": x["status"]} for x in rows if x["ref"]},
                 "admin": uid in ADMIN_UIDS}
+
+    @r.post("/unshare")
+    def unshare(body: One, uid: str = Depends(user_dep)):
+        """Takes an animation out of the feed and deletes its video (it exists only for the feed)."""
+        rows = wall().rows("SELECT id FROM wall WHERE id = ? AND uid = ? AND kind = 'animation'", (body.id, uid))
+        if rows:
+            photos.delete_files(photos.index().owned(uid, [body.id]))
+            removed([body.id])
+        return {"ok": True}
 
     @r.post("/pending")
     def pending(_: str = Depends(admin)):
