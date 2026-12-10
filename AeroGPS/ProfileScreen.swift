@@ -7,6 +7,7 @@ struct ProfileScreen: View {
     @EnvironmentObject private var auth: AuthManager
     @EnvironmentObject private var cloud: CloudSync
     @EnvironmentObject private var store: TripStore
+    @EnvironmentObject private var profiles: ProfileStore
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var confirmSignOut = false
@@ -19,6 +20,7 @@ struct ProfileScreen: View {
                     notConfiguredSection
                 } else if let account = auth.account {
                     accountSection(account)
+                    communitySection
                     backupSection
                     accountActions
                 } else {
@@ -151,6 +153,34 @@ struct ProfileScreen: View {
             .foregroundColor(.white)
             .frame(width: size, height: size)
             .background(Circle().fill(Color.accentColor))
+    }
+
+    /// Community profile: picture, name, @username, bio; private or public.
+    private var communitySection: some View {
+        Section {
+            NavigationLink {
+                CommunityProfileView()
+            } label: {
+                HStack(spacing: 12) {
+                    ProfileAvatar(profile: profiles.profile, size: 46)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(profiles.profile.name.isEmpty ? "Set up your profile" : profiles.profile.name).font(.headline)
+                        Text(profiles.profile.username.isEmpty ? "Picture, name, @username, bio" : "@\(profiles.profile.username)")
+                            .font(.subheadline).foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    Text(profiles.profile.isPublic ? "🌍 Public" : "🔒 Private")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Capsule().fill(profiles.profile.isPublic ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.15)))
+                }
+                .padding(.vertical, 2)
+            }
+        } header: {
+            Text("Community profile")
+        } footer: {
+            Text(profiles.profile.isPublic ? "Others can see your profile and your public photos." : "Private: nothing is shared until you make your profile public.")
+        }
     }
 
     private var backupSection: some View {

@@ -258,6 +258,16 @@ final class CloudSync: ObservableObject {
                 try await doc.reference.delete()
             }
         }
+        // Community profile: the public profile, the @username and the private settings.
+        let settings = try await user.collection("settings").getDocuments(source: .server)
+        for doc in settings.documents {
+            if doc.documentID == "profile", let name = doc.data()["username"] as? String, !name.isEmpty {
+                let reserved = db.collection("usernames").document(name)
+                if (try? await reserved.getDocument(source: .server))?.data()?["uid"] as? String == uid { try await reserved.delete() }
+            }
+            try await doc.reference.delete()
+        }
+        try? await db.collection("profiles").document(uid).delete()
         let snapshot = try await user.collection("trips").getDocuments(source: .server)
         for doc in snapshot.documents {
             try await deleteChunks(of: doc.reference)
