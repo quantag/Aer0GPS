@@ -3,8 +3,8 @@
 //
 // Everything is drawn on one <canvas> by render(t), a pure function of the time t (seconds),
 // so the same animation can later be encoded to a video frame by frame.
-import * as M from "./model.js?v=202612101040";
-import { API_BASE } from "./api-config.js?v=202612101040";
+import * as M from "./model.js?v=202612151456";
+import { API_BASE } from "./api-config.js?v=202612151456";
 
 const TILE = 256;
 const TILE_URL = (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
@@ -174,6 +174,19 @@ export const VEHICLES = {
     ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(0, 0, L * 0.2, L * 0.38, 0, 0, 7); ctx.fill();
     ctx.lineWidth = 2; ctx.strokeStyle = "rgba(0,0,0,.35)"; ctx.stroke();
     ctx.fillStyle = "#f2c79a"; ctx.beginPath(); ctx.arc(L * 0.02, 0, L * 0.17, 0, 7); ctx.fill(); ctx.stroke();
+  },
+  ski(ctx, s, color, t) {
+    // A skier from above: two skis, poles, the jacket in the trip colour, a helmet.
+    const L = s * 0.95, carve = Math.sin(t * 6) * 0.12;
+    ctx.save(); ctx.rotate(carve);
+    ctx.strokeStyle = "#1b1f2a"; ctx.lineCap = "round"; ctx.lineWidth = s * 0.07;
+    for (const y of [-L * 0.1, L * 0.1]) { ctx.beginPath(); ctx.moveTo(-L * 0.5, y); ctx.lineTo(L * 0.5, y); ctx.stroke(); }
+    ctx.lineWidth = s * 0.025; ctx.strokeStyle = "#555";
+    ctx.beginPath(); ctx.moveTo(L * 0.05, -L * 0.2); ctx.lineTo(-L * 0.3, -L * 0.3); ctx.moveTo(L * 0.05, L * 0.2); ctx.lineTo(-L * 0.3, L * 0.3); ctx.stroke();
+    ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(-L * 0.02, 0, L * 0.16, L * 0.22, 0, 0, 7); ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = "rgba(0,0,0,.35)"; ctx.stroke();
+    ctx.fillStyle = "#e5372b"; ctx.beginPath(); ctx.arc(L * 0.06, 0, L * 0.1, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.restore();
   },
   ship(ctx, s, color) {
     const L = s * 1.2, W = s * 0.42;

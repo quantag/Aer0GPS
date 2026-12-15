@@ -413,6 +413,9 @@ extension TripKind {
         case .bike:     return .orange
         case .foot:     return .teal
         case .ship:     return .cyan
+        case .ski:      return Color(UIColor { $0.userInterfaceStyle == .dark
+                                    ? UIColor(red: 0.69, green: 0.74, blue: 0.80, alpha: 1)    // ice
+                                    : UIColor(red: 0.24, green: 0.29, blue: 0.37, alpha: 1) }) // slate
         }
     }
 }

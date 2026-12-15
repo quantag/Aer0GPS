@@ -88,8 +88,8 @@
   .chip .n { color: var(--faint); font-variant-numeric: tabular-nums; }
   .chip.on .n { color: var(--onaccent); opacity: .7; }
   /* Statistics. Colours per type: categorical palette checked for colour-blind separation (light and dark). */
-  :root { --k-airplane: #257de0; --k-car: #008a17; --k-bus: #ee7fac; --k-train: #6a4ce2; --k-bike: #f47230; --k-foot: #00b894; --k-ship: #f2a600; }
-  @media (prefers-color-scheme: dark) { :root { --k-airplane: #338ced; --k-car: #0aac23; --k-bus: #e24d8b; --k-train: #9887ef; --k-bike: #e76624; --k-foot: #00a888; --k-ship: #d28e05; } }
+  :root { --k-airplane: #257de0; --k-car: #008a17; --k-bus: #ee7fac; --k-train: #6a4ce2; --k-bike: #f47230; --k-foot: #00b894; --k-ship: #f2a600; --k-ski: #3d4b5f; }
+  @media (prefers-color-scheme: dark) { :root { --k-airplane: #338ced; --k-car: #0aac23; --k-bus: #e24d8b; --k-train: #9887ef; --k-bike: #e76624; --k-foot: #00a888; --k-ship: #d28e05; --k-ski: #b0bccd; } }
   #stbody { position: relative; }
   .st-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 14px; }
   .st-tile { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; }
@@ -519,6 +519,6 @@
 <footer><a href="/">AeroGPS</a> · <a href="support.html">Support</a> · <a href="privacy.html">Privacy</a></footer>
 
 <script src="vendor/leaflet/leaflet.js"></script>
-<script type="module" src="js/trips.js?v=202612101040"></script>
+<script type="module" src="js/trips.js?v=202612151456"></script>
 </body>
 </html>

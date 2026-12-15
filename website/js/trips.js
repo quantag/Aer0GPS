@@ -2,15 +2,15 @@
 // Firestore (users/{uid}/trips, points in users/{uid}/trips/{id}/chunks), show one trip with map,
 // statistics, notes and chart, and download it as Complete GPX. Complete GPX files can also be opened
 // locally without signing in.
-import * as M from "./model.js?v=202612101040";
-import { firebaseConfig } from "./firebase-config.js?v=202612101040";
-import { openPlayer } from "./player.js?v=202612101040";
-import { openImporter } from "./importer.js?v=202612101040";
-import { API_BASE } from "./api-config.js?v=202612101040";
-import * as Edit from "./editor.js?v=202612101040";
-import * as Photos from "./photos.js?v=202612101040";
-import * as Profile from "./profile.js?v=202612101040";
-import * as Stats from "./stats.js?v=202612101040";
+import * as M from "./model.js?v=202612151456";
+import { firebaseConfig } from "./firebase-config.js?v=202612151456";
+import { openPlayer } from "./player.js?v=202612151456";
+import { openImporter } from "./importer.js?v=202612151456";
+import { API_BASE } from "./api-config.js?v=202612151456";
+import * as Edit from "./editor.js?v=202612151456";
+import * as Photos from "./photos.js?v=202612151456";
+import * as Profile from "./profile.js?v=202612151456";
+import * as Stats from "./stats.js?v=202612151456";
 
 const SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
 const $ = (id) => document.getElementById(id);

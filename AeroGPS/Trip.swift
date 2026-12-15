@@ -216,6 +216,7 @@ enum TripKind: String, Codable, CaseIterable, Identifiable {
     case bike
     case foot
     case ship
+    case ski
 
     var id: String { rawValue }
 
@@ -228,6 +229,7 @@ enum TripKind: String, Codable, CaseIterable, Identifiable {
         case .bike:     return "Bike"
         case .foot:     return "Walk"
         case .ship:     return "Ship"
+        case .ski:      return "Ski"
         }
     }
 
@@ -241,6 +243,7 @@ enum TripKind: String, Codable, CaseIterable, Identifiable {
         case .bike:     return "Bike rides"
         case .foot:     return "Walks"
         case .ship:     return "Ship trips"
+        case .ski:      return "Ski days"
         }
     }
 
@@ -252,6 +255,7 @@ enum TripKind: String, Codable, CaseIterable, Identifiable {
         case .train: return "Train"
         case .bike:  return "Bike"
         case .ship:  return "Ship"
+        case .ski:   return "Ski"
         default:     return plural
         }
     }
@@ -266,6 +270,7 @@ enum TripKind: String, Codable, CaseIterable, Identifiable {
         case .bike:     return "Bike ride"
         case .foot:     return "Walk"
         case .ship:     return "Ship trip"
+        case .ski:      return "Ski day"
         }
     }
 
@@ -278,6 +283,7 @@ enum TripKind: String, Codable, CaseIterable, Identifiable {
         case .bike:     return "bicycle"
         case .foot:     return "figure.walk"
         case .ship:     return "ferry.fill"
+        case .ski:      return "figure.skiing.downhill"
         }
     }
 
@@ -291,6 +297,7 @@ enum TripKind: String, Codable, CaseIterable, Identifiable {
         case .bike:     return "Riding time"
         case .foot:     return "Walking time"
         case .ship:     return "Sailing time"
+        case .ski:      return "Skiing time"
         }
     }
 
@@ -303,6 +310,7 @@ enum TripKind: String, Codable, CaseIterable, Identifiable {
         case .train: return "Train"
         case .bike:  return "Bike"
         case .ship:  return "Ship"
+        case .ski:   return "Skis"
         }
     }
 
@@ -313,6 +321,7 @@ enum TripKind: String, Codable, CaseIterable, Identifiable {
         case .train: return "Optional, e.g. ICE 597"
         case .bike:  return "Optional, e.g. gravel bike"
         case .ship:  return "Optional, e.g. Color Fantasy"
+        case .ski:   return "Optional, e.g. resort or skis"
         default:     return "Optional"
         }
     }

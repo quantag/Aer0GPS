@@ -9,8 +9,9 @@ export const KINDS = {
   bike:     { name: "Bike",     plural: "Bike rides",  filter: "Bike",    untitled: "Bike ride",  emoji: "🚲", color: "#f08a00", travel: "Riding time" },
   foot:     { name: "Walk",     plural: "Walks",       filter: "Walks",   untitled: "Walk",       emoji: "🚶", color: "#26a7bd", travel: "Walking time" },
   ship:     { name: "Ship",     plural: "Ship trips",  filter: "Ship",    untitled: "Ship trip",  emoji: "⛴️", color: "#3a9fe0", travel: "Sailing time" },
+  ski:      { name: "Ski",      plural: "Ski days",    filter: "Ski",     untitled: "Ski day",    emoji: "⛷️", color: "#3d4b5f", travel: "Skiing time" },
 };
-export const KIND_ORDER = ["airplane", "car", "bus", "train", "bike", "foot", "ship"];
+export const KIND_ORDER = ["airplane", "car", "bus", "train", "bike", "foot", "ship", "ski"];
 export const NOTE_KINDS = {
   generic: { name: "Generic", emoji: "📝" },
   fuel:    { name: "Fueling", emoji: "⛽" },

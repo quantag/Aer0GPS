@@ -1,8 +1,8 @@
 // Import a trip from a Google Maps directions link: the import service (server/app.py) reads the
 // link and finds the route; here the trip type, date and time are chosen, a GPS track is simulated
 // along the route, and the trip is saved in the app's format (so it syncs to the app).
-import * as M from "./model.js?v=202612101040";
-import { API_BASE } from "./api-config.js?v=202612101040";
+import * as M from "./model.js?v=202612151456";
+import { API_BASE } from "./api-config.js?v=202612151456";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const CHUNK = 4000;   // points per Firestore chunk, as in the app
@@ -10,7 +10,7 @@ const CHUNK = 4000;   // points per Firestore chunk, as in the app
 /** Which route each trip type uses. */
 const ROUTING = {
   car: { profile: "driving-car" }, bus: { profile: "driving-hgv" }, bike: { profile: "cycling-regular" },
-  foot: { profile: "foot-walking" }, airplane: { flight: true }, train: { straight: 33 }, ship: { straight: 9 },
+  foot: { profile: "foot-walking" }, airplane: { flight: true }, train: { straight: 33 }, ship: { straight: 9 }, ski: { straight: 20 },
 };
 const FROM_GOOGLE = { car: "car", bike: "bike", foot: "foot", transit: "train", airplane: "airplane" };
 
